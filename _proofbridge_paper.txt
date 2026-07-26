@@ -1,0 +1,1498 @@
+
+===== PAGE 1 =====
+PROOFBRIDGE: AUTO-FORMALIZATION OFNATURAL
+LANGUAGEPROOFS INLEAN VIAJOINTEMBEDDINGS
+Prithwish Jana1, Kaan Kale1, Ahmet Ege Tanriverdi2, Cruise Song1, Sriram Vishwanath1,
+Vijay Ganesh1
+1Georgia Institute of Technology, USA 2Bogazici University, T¨urkiye
+{pjana7, hkale7, csong326, vganesh}@gatech.edu,sriram@ece.gatech.edu
+ahmet.tanriverdi@std.bogazici.edu.tr
+ABSTRACT
+Translating human-written mathematical theorems and proofs from natural lan-
+guage (NL) into formal languages (FLs) like Lean 4 has long been a significant
+challenge for AI. Most state-of-the-art methods either focus on theorem-only NL-
+to-FL auto-formalization or on FL proof synthesis from FL theorems. In practice,
+auto-formalization of both theorem and proof still requires human intervention, as
+seen in AlphaProof’s silver-medal performance at the 2024 IMO, where problem
+statements were manually translated before automated proof synthesis.
+We present PROOFBRIDGE, a unified framework for automatically translating
+entire NL theorems and proofs into Lean 4. At its core is a joint embedding
+model that aligns NL and FL (NL-FL) theorem-proof pairs in a shared seman-
+tic space, enabling cross-modal retrieval of semantically relevant FL examples to
+guide translation. Our training ensures that NL-FL theorems (and their proofs)
+are mapped close together in this space if and only if the NL-FL pairs are se-
+mantically equivalent. PROOFBRIDGEintegrates retrieval-augmented fine-tuning
+with iterative proof repair, leveraging Lean’s type checker and semantic equiv-
+alence feedback to ensure both syntactic correctness and semantic fidelity. Ex-
+periments show substantial improvements in proof auto-formalization over strong
+baselines (including GPT-5, Gemini-2.5, Kimina-Prover, DeepSeek-Prover), with
+our retrieval-augmented approach yielding significant gains in semantic correct-
+ness (SC, via proving bi-directional equivalence) and type correctness (TC, via
+type-checking theorem+proof) across pass@k metrics onMINIF2F-TEST-PF, a
+dataset we curated. In particular, PROOFBRIDGEimproves cross-modal retrieval
+quality by up to3.28×Recall@1over all-MiniLM-L6-v2, and achieves +31.14%
+SC and +1.64% TC (pass@32) compared to the baseline Kimina-Prover-RL-1.7B.
+1 INTRODUCTION
+In mathematics, ensuring the correctness of proofs is a crucial yet inherently difficult task. Tradi-
+tionally, mathematicians rely on the peer-review process forproof verification, yet as proofs grow
+increasingly complex, even careful human scrutiny can overlook subtle errors. For instance, in 1989,
+Kapranov and V oevodsky published a proof connecting∞-groupoids and homotopy types, which
+was later disproven by Carlos Simpson in 1998; more recently, while formalizing his 2023 pa-
+per (Tao, 2023) on the Maclaurin-type inequality, Terence Tao discovered a non-trivial bug. To mit-
+igate challenges of verifying complex proofs, proof assistants and formal mathematical languages
+like Coq (Barras et al., 1999), Isabelle (Nipkow et al., 2002), HOL Light (Harrison, 2009), Meta-
+math (Megill & Wheeler, 2019), Lean 4 (Moura & Ullrich, 2021), and Peano (Poesia & Goodman,
+2023) have been developed, offering a way to createcomputer-verifiable formal proofs. Such formal
+language (FL) proofs, defined by strict syntax and symbolic logic, enable reliable automated veri-
+fication guarantees that resolve the inherent ambiguity of natural language (NL) proofs. However,
+constructing FL proofs is time-intensive and demands both deep mathematical expertise and detailed
+knowledge of the language and its libraries, making the process challenging even for experienced
+mathematicians and limiting the wider adoption of such theorem provers and FL proofs.
+To simplify the task of writing proofs in FL, two key research directions have emerged:auto-
+formalizationandautomated formal proof synthesis (AFPS).Auto-formalizationtargets NL-to-FL
+translation, but most prior works (Wang et al., 2025; Wu et al., 2025; Jiang et al., 2024; Gao et al.,
+2024b) focus only on formalizing theorems (statements), not proofs. In contrast,automated for-
+1
+arXiv:2510.15681v2  [cs.LO]  7 Dec 2025
+===== PAGE 2 =====
+With 𝒗𝐍𝐋(𝐣)=𝒇𝐌𝐍𝐋(𝐣)∈	ℝ𝒅and𝒗𝐅𝐋(𝐣)=𝒈𝐌𝐅𝐋(𝐣)∈	ℝ𝒅, goal:•sim𝒗𝐍𝐋(𝐣),𝒗𝐅𝐋(𝐣)is high (+vepair).•sim𝒗𝐍𝐋(𝐣),𝒗𝐅𝐋(𝐤)and sim𝒗𝐍𝐋(𝐤),𝒗𝐅𝐋(𝐣)	are low for 𝐣≠𝐤(-vepairs).
+𝐌𝐍𝐋(𝐣)=𝐓𝐍𝐋(𝐣),𝐏𝐍𝐋(𝐣)(NL theorem-proof pair)import Mathlibimport Aesopset_optionmaxHeartbeats0open BigOperatorsReal Nat Topology Rattheorem mathd_algebra_478 (b h v : ℝ)(h₀: 0 < b ∧0 < h ∧0 < v)(h₁: v = 1 / 3 * (b * h))(h₂: b = 30) (h₃: h = 13 / 2) :v = 65 := byhave hv: v = (1 / 3 : ℝ) * (30 * (13 / 2)) := bysimpa[h₂, h₃] using h₁have hcalc: (1 / 3 : ℝ) * (30 * (13 / 2)) = 65 := bynorm_numexact hv.transhcalc
+𝐌𝐅𝐋(𝐣)=𝐓𝐅𝐋(𝐣),𝐏𝐅𝐋(𝐣)(Lean theorem-proof pair)
+###ProblemThe volume of a cone is given by the formula $V = \\frac{1}{3}Bh$, where $B$ is the area of the base and $h$ is the height. The area of the base of a cone is 30 square units, and its height is 6.5 units. What is the number of cubic units in its volume? Show that it is 65.###SolutionWe are given that $B = 30$ and $h = 6.5$ and asked to find $\\frac{1}{3}Bh$.  We find that \\[\\frac{1}{3}Bh= \\frac{1}{3}(30)(6.5) = (10)(6.5) = 65.\\]
+NL Encoder (𝒇)FL Encoder (𝒈)
+Joint EmbeddingShared Semantic Space
+NL/FL Contrastive Loss (𝓛)
+Instance 𝐣
+ Instance 𝐤
+###ProblemCan we prove that for any positive integer $r$, there exists a Fibonacci number $F_t$ such that $F_t$ is divisible by $r$?.###SolutionLet $r$ be a positive integer. We want to show that there exists a natural number $t$ such that $r$ divides the $t$-thFibonacci number, $F_t$.We choose $t = 0$. Now, we must verify that $r$ divides $F_0$. By the definition of Fibonacci numbers, $F_0 = 0$. So, the condition we need to satisfy is $r \mid 0$.Since $r$ is a natural number, we know that $0 = r \cdot0$. By the definition of divisibility, this means that $r$ divides $0$. Therefore, for any positive integer $r$, we have found a $t$ (namely, $t=0$) such that $r$ divides $F_t$.
+import Mathlib
+theorem number_theory_7074 (r : ℕ) (hr: r > 0) : ∃t, r ∣(Nat.fibt) := byexact ⟨0, by simp⟩
+𝒗𝐅𝐋(𝐣)
+𝒗𝐍𝐋(𝐣)
+𝒗𝐅𝐋(𝐤)𝒗𝐍𝐋(𝐤)𝐌𝐍𝐋(𝐤)=𝐓𝐍𝐋(𝐤),𝐏𝐍𝐋(𝐤)(NL theorem-proof pair)
+𝐌𝐅𝐋(𝐤)=𝐓𝐅𝐋(𝐤),𝐏𝐅𝐋(𝐤)(Lean theorem-proof pair)
+(a) Joint embedding of NL and FL (Lean) theorems and proofs into shared semantic space
+PROOFBRIDGELLM
+𝐌"𝐅𝐋(Generated theorem-proof pair in Lean)
+SFTTrainerCross-Entropy Loss𝐌𝐍𝐋	=𝐓𝐍𝐋	,𝐏𝐍𝐋	(NL theorem-proof pair)
+Large Database of Lean theorem-proof pairs
+FL Encoder (𝒈)FL Encoder (𝒈)
+FL Encoder	(𝒈)
+NL Encoder (𝒇)
+NL/FL Cross-Modal Retrieval
+Shared Semantic Space
+𝒗𝐍𝐋⋮
+𝒗𝐅𝐋(𝟏)𝒗𝐅𝐋(𝟐)⋮𝒗𝐅𝐋(|𝓓|)
+𝒗𝐍𝐋
+Top-K relevant Lean theorem-proof pairs, with score
+⋮𝐌𝐅𝐋(𝐫𝐞𝐥_𝟏),										 𝐌𝐅𝐋	(Gold-standard theorem-proof pair in Lean)
+𝐌𝐅𝐋(𝟏)𝐌𝐅𝐋(𝟐)⋮𝐌𝐅𝐋(|𝓓|) 𝐌𝐅𝐋(𝐫𝐞𝐥_𝐊),										
+(b) Retrieval-augmented Supervised Fine-Tuning (SFT) of PROOFBRIDGEwith NL/FL cross-modal retrieval
+𝐌𝐍𝐋	=𝐓𝐍𝐋	,𝐏𝐍𝐋	(NL theorem-proof pair)
+NL/FL Cross-Modal Retrieval
+PROOFBRIDGELLM
+ 𝐌#𝐅𝐋(Generated theorem-proof pair in Lean)
+type-check𝐌"𝐅𝐋?
+Feedback from Syntactic and Semantic Verification
+Repair Loop
+theorem𝐌𝐍𝐋	≡theorem 𝐌"𝐅𝐋?
+Top-K relevant Lean theorem-proof pairs, with score
+⋮𝐌𝐅𝐋(𝐫𝐞𝐥_𝟏),										
+𝐌𝐅𝐋(𝐫𝐞𝐥_𝐊),										
+(c) Inference phase of retrieval-augmented proof auto-formalization with iterative repair
+Figure 1:Pipeline of PROOFBRIDGEfor proof auto-formalization.We first train a joint embed-
+ding model for NL and FL via contrastive learning, enabling cross-modal retrieval of semantically
+related FL theorem-proof pairs for a given NL input. An LLM is then fine-tuned on NL-to-Lean
+translations, conditioned on retrieved proofs and relevance scores. At inference, the system retrieves
+related Lean proofs and applies an iterative repair loop to the generated FL theorem-proof pair.
+mal proof synthesis(Ren et al., 2025; Wang et al., 2025) aims to generate FL proofs given an FL
+theorem. Proof auto-formalization is relatively less explored, with Draft-Sketch-Prove (Jiang et al.,
+2022) for Isabelle and FormL4 (Lu et al., 2024) for Lean serving as notable examples. In practice,
+formalizing an entire NL proof requires first performingtheorem-only auto-formalizationto trans-
+late the NL theorem into FL, followed byAFPSto generate the FL proof from the FL theorem. Al-
+phaProof (Deepmind, 2024), which achieved silver-medal standard in the 2024 International Mathe-
+matical Olympiad, followed this two-step process: problems were first manually translated into for-
+mal mathematical language, then formal proofs were synthesized. Thus, in practice, pipelines still
+require manual formalization of the theorem before proof synthesis, even though SoTA theorem-only
+auto-formalization and AFPS tools exist. This illustrates the broader challenge that current systems
+often rely on human intervention to ensure semantic correctness of proof auto-formalization.
+Contemporary LLMs face several challenges that limit their effectiveness for proof auto-
+formalization in Lean 4.First, large-scale datasets pairing NL theorems with Lean 4 proofs are
+scarce. Most existing resources (Goedel-Pset-v1 (Lin et al., 2025), Herald statements (Gao et al.,
+2024b), Lean Workbook (Ying et al., 2024), MMA (Jiang et al., 2024)) cover only theorems, while
+those with proofs (Herald proofs, Lean Workbook proofs (Lin et al., 2025), and FormL4 (Lu et al.,
+2024)) are much smaller and do not align with the popular miniF2F (Zheng et al., 2021) benchmark
+in the same Lean 4 version. Lean versions are not backward compatible, so cross-version evalua-
+2
+===== PAGE 3 =====
+tion often fails.Second, most fine-tuned LLMs for Lean 4 target either theorem auto-formalization
+or proof synthesis. Proof auto-formalization is harder, as it requires both translating the NL theo-
+rem and constructing the corresponding FL proof.Third, Lean 4 has an effectivelyinfinite action
+space(Poesia & Goodman, 2023), with proofs using complextacticsthat reuse prior theorems or
+introduce new variables. Prior work generates FL directly from NL, ignoring semantic relations like
+shared tactics and DAG dependencies, causing LLMs to often violate Lean 4’s strict syntactic and
+semantic constraints and produce hallucinated or invalid proofs (Jha et al., 2025; Jana, 2024; Ugare
+et al., 2024).Fourth, automated evaluation is a major bottleneck. Lean’s type-checker verifies the
+FL proof but cannot ensure semantic equivalence. Existing methods often type-check only the the-
+orem (leaving proofs incomplete using placeholders likesorry) or rely on proxies such as BLEU,
+which are unreliable (Jiang et al., 2024; Lu et al., 2024; Wu et al., 2022; Ying et al., 2024).
+Key Insight.In this paper, we address the task ofproof auto-formalization, focusing on Lean 4 as
+the FL, via a combination of a joint embedding model, an LLM, and Lean for verification. It takes
+as input an NL theorem-proof pair and produces the corresponding FL theorem-proof pair in Lean 4.
+The key insight behind our approach is to treat proof auto-formalization aslearning from demon-
+strations: the LLM is guided not only by the NL proof but also by FL proofs retrieved using an
+NL/FL joint embedding model that leverages contrastive learning and encodes linear DAG traver-
+sals of Lean proofs. Rather than relying on randomly chosen few-shot examples, these retrieved
+proofs capture far richerreusable formalization patterns(tactic choices, DAG structures), providing
+grounded signals that guide generation toward Lean-verifiable proofs, as illustrated in Figure 1.
+Contributions:
+The PROOFBRIDGEAuto-formalization Method and Tool:We present PROOFBRIDGE, an
+LLM-based, retrieval-augmented proof auto-formalization framework. At its core is anNL/FL joint
+embedding modelthat maps semantically equivalent NL and FL theorem-proof pairs to nearby points
+in a shared space, enabling effective cross-modal retrieval of related FL proofs. We then fine-tune the
+SoTA LLM Kimina-Prover-RL-1.7B (Wang et al., 2025) to perform NL-to-Lean 4 proof translation,
+conditioned on the retrieved FL proofs and their relevance scores. During inference, generation is
+refined with an iterative verifier-guided repair loop combining Lean type-checking with LLM-based
+bi-directional equivalence proving to ensure syntactic correctness and semantic fidelity. (Section 4)
+NUMINAMATH-LEAN-PF Dataset:We curate NUMINAMATH-LEAN-PF, a large-scale dataset
+of 38.9k NL↔Lean 4 theorem-proof pairs, specialized forproof auto-formalization. Each Lean
+theorem-proof pair is type-checked and paired with an NL counterpart. Additionally, we release
+MINIF2F-TEST-PF, a Lean v4.15.0 version of miniF2F-Test with 244 instances tailored for proof
+auto-formalization, enabling a consistent pipeline in the same Lean version. (Section 5.1)
+Extensive Experimental Evaluation:Compared to the baseline encoder all-MiniLM-L6-v2,
+PROOFBRIDGE’s cross-modal NL→FL retrieval achieves3.28×higher Recall Rate@KatK=1
+and2.74×MRR, with top-Kretrieved embeddings23%closer and non-retrieved104%farther. We
+evaluate PROOFBRIDGEagainst 13 SoTA LLMs, including foundation models (Gemini-2.5, GPT-
+5-mini) and automated proof synthesis LLMs (DeepSeek-Prover, STP, Leanabell-Prover, Kimina-
+Prover), using verifier-grounded metrics:type correctness(TC) andsemantic correctness(SC, a new
+metric based on Lean bidirectional equivalence proofs). Built on Kimina-Prover-RL-1.7B, PROOF-
+BRIDGEachieves +31.14% SC and +1.64% TC (pass@32) onMINIF2F-TEST-PF. (Section 5)
+2 RELATEDWORK
+Our work lies at the intersection of three key AI-for-Math research areas: automated formal proof
+synthesis, auto-formalization, and retrieval-augmented learning for mathematical reasoning. We
+focus on the most relevant approaches and highlight differences from our unified framework.
+Auto-Formalization.Auto-formalization translates NL mathematics into FL, but most existing
+work focuses on theorem formalization rather than proofs.Theorem-only approachesinclude
+Herald-translator (Gao et al., 2024b), which extracts FL theorems from Mathlib4 and trains on
+informal counterparts, and Kimina-Autoformalizer (Wang et al., 2025), which fine-tunes models
+with expert iteration. These excel at translating theorems but cannot handle proofs.Proof auto-
+formalizationhas received limited attention. Draft-Sketch-Prove (Jiang et al., 2022) converts NL
+proofs into formal sketches in Isabelle with open conjectures, then fills gaps using predefined tactics
+and tools like Sledgehammer (Paulsson & Blanchette, 2012). FormL4 (Lu et al., 2024) trains on
+GPT-4 informalized Mathlib proofs with process-supervised step-level Lean compilation feedback.
+3
+===== PAGE 4 =====
+Key Differences:Our approach is the first to jointly learn representations for NL and FL theorem-
+proof pairs, enabling cross-modal retrieval to guide formalization. Unlike prior work on isolated
+proof generation, we leverage semantic relationships of NL and FL proofs for contextual guidance.
+Automated Formal Proof Synthesis.Automated formal proof synthesis (AFPS) takes FL theo-
+rems as input and generates FL proofs. Current approaches fall into two categories:next-tactic
+predictionandwhole-proof generation.Next-Tactic Prediction (NTP)methods train models to
+predict single proof steps from current proof states. Representative systems include GPT-f (Polu &
+Sutskever, 2020) for Metamath, LIsa (Jiang et al., 2021) for Isabelle, and PACT (Han et al., 2022) for
+Lean. These use tree search over proof states, prioritizing tactics by cumulative probability. While
+NTP ensures stepwise correctness via interactive theorem-prover verification, it suffers from long-
+horizon dependencies and computational overhead from such repeated interactions.Whole-Proof
+Generation (WPG)methods generate complete FL proofs in single passes, offering computational
+efficiency but risking cascading errors. Recent advances include DeepSeek-Prover-v1 (Xin et al.,
+2024a), which combines SFT with expert iteration, and TheoremLlama (Wang et al., 2024b), which
+improves in-context learning through curriculum-based training. DeepSeek-Prover-v2 (Ren et al.,
+2025) integrates NL reasoning with formal proof generation, while Kimina-Prover (Wang et al.,
+2025) applies reinforcement learning with compilation-based rewards (Jana et al., 2024).
+Key Differences:Unlike AFPS approaches that assume FL theorems as input, our work addresses
+the more challenging task of generating theorem-proof pairs in FL from an NL input.
+Retrieval-Augmented Learning for Mathematics.Recent work has explored retrieval-
+augmented approaches for mathematical reasoning, though not specifically for auto-formalization.
+TLAPS (Zhou, 2025) retrieves verified proofs to assist proof generation, COPRA (Thakur et al.,
+2023) selects relevant lemmas to guide proof search, and REAL-Prover (Shen et al., 2025) re-
+trieves Mathlib theorems for next-tactic prediction. These methods rely on plain-text encoding.
+LeanSearch (Gao et al., 2024a), HERALD (Gao et al., 2024b), and RAutoformalizer (Liu et al.,
+2025) also use plain text encoders for FL theorem retrieval; however, as shown in Section 5.5, this
+does not extend to the more demanding task of FL theorem+proof pair retrieval.
+Key Differences:Our joint embedding enables NL/FL cross-modal retrieval of theorem+proof pairs
+and encodes the DAG structure of Lean proofs, unlike plain-text encoders. Capturing proof-structure
+semantics is essential for proof auto-formalization and is not addressed by existing tool-chains.
+Positioning our contributions.PROOFBRIDGEmakes several novel contributions relative to exist-
+ing approaches:(a) Unified Proof Auto-Formalization:We address complete translation (theorem
++ proof) rather than treating theorem formalization and proof synthesis separately.(b) Joint Se-
+mantic Embedding:Our contrastive learning framework for aligning NL and FL proofs is novel,
+enabling effective cross-modal retrieval.(c) Retrieval-Augmented Translation:We are the first
+to apply retrieval-augmented fine-tuning and generation to auto-formalization, leveraging seman-
+tic relationships between FL proofs to guide translation.(d) Rigorous Evaluation:We introduce
+systematic metrics for proof auto-formalization, including type correctness via bi-directional equiv-
+alence rather than proxy measures. This combination of joint embedding, retrieval augmentation,
+and unified translation distinguishes our approach from prior work.
+3 PRELIMINARIES: TACTIC-STYLEPROOFS INLEAN
+Lean (Moura & Ullrich, 2021) is a functional programming language and interactive theorem prover
+that is based on the propositions-as-types principle, where proving a proposition is equivalent to
+constructing a term of the corresponding type. Rather than building these terms manually, users
+write proofs in a tactic language, which provides high-level steps to guide term construction. Lean 4
+(henceforth Lean) represents tactic-style proofs as directed acyclic graphs (DAGs) ofproof states
+andtactics, automatically generating the corresponding proof term in the background. The kernel
+then verifies the term, ensuring correctness by enforcing the axiomatic foundations of Lean’s logic,
+the Calculus of Inductive Constructions. This combination of a formal system and a small, trusted
+kernel provides strong confidence in the validity of proofs. In the DAG (Figure 2) of a Lean proof:
+• Eachproof stateS i ≡[G 1,· · ·, G n]consists of a sequence of zero or moreopen goals. Initial
+stateS 0 has one goal, the theoremT FL ≡pr⊢cnitself. Leaf-level states have no open goal.
+• Eachopen goalG i ≡pr i ⊢cn i of a proof state represents a propositioncn i that needs to be
+proven, given a set of premisespr i.
+4
+===== PAGE 5 =====
+• Eachtactictac i represents a proof step. It is a high-level command (rooted in metaprogramming)
+applied to an open goalG i, producing a new proof state. If the resulting proof state has no open
+goal, it directly resolves the current goal. A parent goal is resolved once all subgoals are resolved.
+G1
+tac0
+tac1
+Final State(s):No more open goals(backward proving)
+Proof:   𝑃𝐹𝐿≡(tac0, tac1, …,tacn-1)
+Gk
+G0 tacn
+…tacm-1
+tacn-1
+tacp-1
+tacq-1
+…
+…
+……………
+≈≈Initial State:The theorem 𝑇𝐹𝐿≡𝑝𝑟⊢𝑐𝑛
+…
+…
+∅∅∅∅
+…
+Figure 2:Tactic-style Proof.A Lean
+proof represented as a DAG of tactics.
+Tactic-style proof synthesis in Lean follows asequential de-
+cision process. Lean provides an interactive REPL (Lean-
+prover, 2025) that applies tactics step by step to manipulate
+proof states. An FL proof is a sequence of tactics, and at
+each step, the REPL updates the proof state if the tactic is
+valid or returns an error identifying the faulty one. Each
+tactic advances the proof by breaking the current goal into
+simpler subgoals, similar to the ‘suffices to show’ construct.
+Proof Auto-formalization as a Learning Problem.Given
+an NL theorem–proof pairM NL =⟨T NL, PNL⟩, the goal is
+to learn a functionf:M NL 7→M FL that produces a cor-
+responding Lean theorem–proof pairM FL =⟨T FL, PFL⟩.
+Here,T FL ≡pr⊢cndenotes the formal theorem, and
+PFL ≡(tac 0, . . . ,tacn−1)is the proof as a sequence of
+tactics. The generated pair must satisfy:
+(a)Type correctness:M FL =⟨T FL, PFL⟩passes Lean type-checking, ensuring thatP FL provesT FL
+with no open goals in the DAG.
+(b)Semantic correctness:FL theorem is semantically equivalent to the NL one, i.e.,T FL ≡T NL.
+4 OURAPPROACH ANDTOOLARCHITECTURE
+4.1 JOINTEMBEDDING OFNLANDLEANPROOFS FORCROSS-MODALRETRIEVAL
+A core component of our framework is thejoint embedding model, which learns to represent
+NL theorem–proof pairs and their FL (Lean) counterparts in a shared semantic space. The goal
+is to align these modalities so that cross-modal retrieval between NL and FL becomes possible.
+Formally, given an NL theorem-proof pairM NL and a large database of FL theorem-proof pairs
+D=
+n
+M (i)
+FL =⟨T (i)
+FL , P (i)
+FL ⟩
+o
+, the model retrieves subsetR(M NL,D)⊆ Dof sizeK≪ |D|, that
+serve as in-context demonstrations to guide downstream auto-formalization.
+During training the joint embedding model, we start with NL-FL pairs
+ 
+M (i)
+NL , M (i)
+FL
+
+, which are
+encoded into vectors using two modality-specific encoders. Each encoder is initialized with a pre-
+trained model, and a subset of parameters is subsequently fine-tuned. GivenM(i)
+NL , the NL encoderf
+produces an embeddingv (i)
+NL =f(M (i)
+NL , θf ∥ϕf )∈R d, and givenM (i)
+FL , the FL encodergproduces
+v(i)
+FL =g(M (i)
+FL , θg∥ϕg)∈R d, whereθdenotes frozen parameters,ϕdenotes trainable parameters,
+anddis the dimension of the shared semantic space. The details of each encoder are as follows:
+•NL encoderf(M (i)
+NL , θf ∥ϕf ):To encodeM (i)
+NL , we useall-MiniLM-L6-v2(Reimers &
+Gurevych, 2020), a lightweight model (22.7M parameters) that effectively captures semantic sim-
+ilarity in NL. It encodesM (i)
+NL into384-dimensional embeddings, thereby projected into the joint
+embedding space of dimensiond= 512via a linear layer included in the trainable setϕ f.
+•FL encoderg(M (i)
+FL , θg∥ϕg):GivenM (i)
+FL =⟨T (i)
+FL , P (i)
+FL ⟩, we first extract the linearized DAG
+traversal of tactics fromP (i)
+FL using Lean REPL (Leanprover, 2025). This traversal is represented
+as an ordered sequence of proof-state transformations induced by successive tactic applications:
+S0
+tac0
+− − − →S1
+tac1
+− − − → · · ·
+tacH−1
+− − − − − →SH, whereS 0 ≡T (i)
+FL , eachS h ≡[G 1, . . . , Gl]denotes a
+proof state consisting of zero or more open goals, andtac h−1 is the tactic applied at steph.
+This sequence captures the entire proof as an ordered series of state transformations. To create
+embeddings for the full proof, we first encode each stateS h using LeanDojo’sByT5proof-state
+encoder (Yang et al., 2023) (218M parameters), producing embeddings of size1,472per state.
+We then obtain a single embedding for the entire proof via mean-pooling, which is subsequently
+projected into a shared semantic space of dimensiond= 512using a linear layer included in the
+5
+===== PAGE 6 =====
+trainable parametersϕ g. The intuition behind this approach is to ensure that semantically similar
+proofs (those with similar DAG structures of proof-states and tactics) produce similar embeddings.
+Contrastive Learning.To enable cross-modal retrieval between NL and FL representations, it is
+essential to align the two modalities in the embedding space. Specifically, for each positive pair 
+M (i)
+NL , M (i)
+FL
+
+, we aim for their embeddings
+ 
+v(i)
+NL, v(i)
+FL
+
+to exhibit high cosine similarity, while em-
+beddings of mismatched pairs are pushed apart. Denotingℓ 2-normalization bybv=v/∥v∥ 2 and
+defining the cosine similarity between two embeddingsuandwas[bu,bw], we adopt the following
+symmetric contrastive loss for a mini-batchB=
+ 
+M (i)
+NL , M (i)
+FL
+	n
+i=1 of NL-FL pairs:
+L(B) =− 1
+2n
+nX
+i=1
+"
+log
+ 
+exp
+ 
+bv(i)
+NL,bv(i)
+FL
+
+/τ
+
+Pn
+j=1 exp
+ 
+bv(i)
+NL,bv(j)
+FL
+
+/τ
+
+!
++ log
+ 
+exp
+ 
+bv(i)
+FL ,bv(i)
+NL
+
+/τ
+
+Pn
+j=1 exp
+ 
+bv(i)
+FL ,bv(j)
+NL
+
+/τ
+
+!#
+(1)
+whereτ >0is a temperature hyperparameter. This loss encourages each NL embedding to be
+closest to its corresponding FL embedding, and vice versa, using other in-batch embeddings as
+negatives. The negatives are sampled randomly for each mini-batch.
+NL/FL Cross-Modal Retrieval.We precompute the normalized embeddings
+
+bv(i)
+NL
+	|D|
+i=1 and
+
+bv(j)
+FL
+	|D|
+j=1 for all NL and FL theorem–proof pairs respectively in our databaseD, which enables
+efficient cross-modal retrieval. Given a query theorem–proof pair in either source modality (NL or
+FL), we encode it into the shared semantic space (yieldingbqNL orbqFL) and compute cosine similar-
+ities with all items in the target modality, producing the set
+
+bqNL,bv(j)
+FL
+	|D|
+j=1 or
+
+bqFL,bv(i)
+NL
+	|D|
+i=1,
+depending on the retrieval direction. The top-Knearest neighbors from these sets are then selected
+as demonstrations, reflecting similar proof structures, patterns, and mathematical domains.
+4.2 RETRIEVAL-AUGMENTEDFINE-TUNING FORPROOFAUTO-FORMALIZATION
+We fine-tune an LLM to translate NL theorem-proof pairs into FL (Lean), conditioned on retrieved
+FL demonstrations that provide rich contextual knowledge. For each training instance, we construct
+a prompt containing (a) input NL theorem-proof pairM NL and (b) top-Kretrieved FL theorem-
+proof pairs:R(M NL,D) ={M (k)
+FL }K
+k=1 with relevance scores{r (k)}K
+k=1. The retrieved examples
+demonstrate how similar mathematical concepts and proof strategies are formalized in Lean. We
+include relevance scores to help the model weight the importance of each retrieved example.
+Training Objective.We fine-tune Kimina-Prover-RL-1.7B (Wang et al., 2025) using supervised
+learning on our NUMINAMATH-LEAN-PF dataset (details in Section 5.1). The model is trained to
+generate an FL theorem-proof pairfMFL given the input context. This retrieval-augmented approach
+allows the LLM to learn from similar formalization patterns rather than generating formal theorems
+in isolation. As illustrated in Figure 1b, we use the standard auto-regressive language modeling loss:
+LCE =− 1
+|T |
+|T |X
+t=1
+logP θ (τt |τ <t,C)(2)
+whereT= fMFL is the generated formalization tokenized as sequence(τ 1, . . . , τ|T |),Crepresents
+the input context (NL theorem-proof + retrieved FL examples), andθare the LLM parameters. This
+corresponds to the cross-entropy loss betweenfMFL and the gold-standard formalizationM FL.
+4.3 ITERATIVEPROOFREPAIR WITHVERIFIERFEEDBACK
+During inference, we perform retrieval-augmented proof auto-formalization with the fine-tuned
+LLM (Figure 1c). However, LLM being a stochastic model may still generate FL theorem-proof
+pair that contain syntactic errors or semantic misalignments with the input NL theorem-proof. To
+address, we implement an iterative repair mechanism that combines Lean’s type checker with se-
+mantic equivalence verification. For an input NL theorem-proof pairM NL =⟨T NL, PNL⟩the LLM
+generates an FL counterpartfMFL =⟨ eTFL,ePFL⟩, on which we perform two types of verification:
+1.Syntactic Verification:We compile fMFL using Lean’s type checker. If compilation fails, we
+extract the specific error message and location from Lean’s diagnostic output.
+2.Semantic Verification:We assess whether the generated theorem eTFL accurately represents the
+original NL theoremT NL using an LLM-based equivalence judge.
+6
+===== PAGE 7 =====
+Algorithm 1Iterative Proof Repair
+1Input:NL theorem-proof pairM NL =⟨T NL, PNL⟩,
+Initial FL theorem-proof pairfM (0)
+FL =⟨ eT (0)
+FL ,eP (0)
+FL ⟩
+2Output:Verified FL theorem-proof pair or FAILURE
+3fori= 0toR max −1do
+4 syntaxOK←LeanTypeCheck
+ fM (i)
+FL
+
+5 semanticsOK←SemanticEquivalence
+ 
+TNL,eT (i)
+FL
+
+6ifsyntaxOK∧semanticsOKthen return fM (i)
+FL
+7end if
+8 feedback←GenerateFeedback(syntaxOK,semanticsOK)
+9 fM (i+1)
+FL ←LLMRepair(feedback)
+10end for
+11returnFAILURE
+Repair Process.When either syntactic or se-
+mantic verification fails, we initiate an iterative
+repair process. The procedure terminates once
+both checks succeed or the maximum number
+of repair attempts (Rmax = 5) is reached. This
+bounded, iterative strategy improves the relia-
+bility of proof auto-formalization by catching
+and correcting common errors while maintain-
+ing computational efficiency. The overall pro-
+cess is described in Algorithm 1.
+5 EXPERIMENTALEVALUATION
+5.1 DATASETS ANDPREPARATION: NUMINAMATH-LEAN-PFAND MINIF2F-TEST-PF
+For training, we construct NUMINAMATH-LEAN-PF from NuminaMath-LEAN (Wang et al., 2025),
+containing 104,155 competition-level problems in algebra, geometry, number theory, combinatorics,
+and calculus. Each instance pairs an NL theoremT NL with a human-written Lean v4.15.0 the-
+oremT FL; 38,951 include FL proofsP FL (30% human-written, rest by KiminaProver), forming
+{TNL,⟨T FL, PFL⟩}. Next, we prepare NUMINAMATH-LEAN-PF via the following steps:
+Formal Verification and Repair.Each FL pair is type-checked in Lean (Leanprover, 2025). About
+6% (2,337) failed due to syntax, library mismatches, or incomplete proofs. These were automatically
+repaired via Gemini-2.5-Pro: error messages and locations are extracted from Lean, used to prompt
+the LLM for corrections, and re-verified iteratively up to five times. All errors were successfully
+fixed, showing most issues were syntactic rather than mathematical.
+NL Proof Generation.NuminaMath-LEAN provides only theorems, so we generate NL proofs in
+two stages. First,solution sketch retrievalmatchesT NL to NuminaMath 1.5 (Li et al., 2024) (896k
+problem-solution pairs) via exact string matching, retrieving sketches (median 79 words) for 25,792
+instances (66%). Second,FL-to-NL informalizationuses Gemini-2.5-Pro to translate verifiedP FL
+into detailed, human-readable NL proofs. Each instance usesP FL,⟨T FL, TNL⟩, and sketches when
+available, producing 38,951 NL–FL theorem–proof pairs{⟨T NL, PNL⟩,⟨T FL, PFL⟩}.
+For validation, we curateMINIF2F-TEST-PF by combining two versions of miniF2F-test (Zheng
+et al., 2021), a widely-used auto-formalization benchmark. It contains 244 Olympiad-level problems
+from the AIME, AMC, IMO, and undergraduate courses in algebra, number theory, and inequalities.
+We use the Lean v4.15.0 version (NuminaMath, 2025) and add missing NL proofs from Yang (2025).
+5.2 EVALUATIONMETRICS
+Metrics for NL/FL Cross-Modal Retrieval.We evaluate cross-modal alignment of our joint em-
+bedding model in two directions. NL→FL measures retrieval of FL theorem-proof pairs given an
+NL input, which is relevant for proof auto-formalization, while FL→NL assesses the reverse.
+For a test pair
+ 
+MNL, MFL
+
+, a retrieval in the NL→FL direction is deemed successful if the
+model retrieves the FL counterpartM FL givenM NL, and unsuccessful otherwise; the FL→NL
+direction is evaluated analogously. We assess retrieval performance using five metrics.(i) Recall
+Rate @Kmeasures the percentage of queries for which the query’s cross-modal counterpart ap-
+pears among the top-Kretrieved results. We reportK= 1,5,10,20,50.(ii) Mean Reciprocal
+Rank (MRR)is the average reciprocal rank of the retrieved cross-modal counterpart for each query,
+MRR = 1
+N
+PN
+q=1
+1
+rankq
+, indicating how highly it is ranked.(iii) Cosine Similarity of T op-K
+Retrievedmeasures the cosine similarity between the query embedding and those of the top-Kre-
+trieved instances. For each query, we sort these scores in ascending order and record three statistics:
+median (M),25 th percentile (Q1), and75 th percentile (Q3), and report their average over the test set.
+(iv) Cosine Similarity of Non-Retrievedapplies the same procedure to all non-retrieved instances
+and reports the median (M),25 th percentile (Q1), and75 th percentile (Q3) averaged over the test set.
+(v) mean Median Gap (mMG)measures the difference between the median (M) cosine similarity of
+top-Kretrieved and that of non-retrieved instances, averaged overK= 1,5,10,20,50.
+Metrics for Proof Auto-Formalization.GivenM NL =⟨T NL, PNL⟩, an auto-formalizer LLM/tool
+generates an FL version fMFL =⟨ eTFL,ePFL⟩. We evaluate performance using two metrics:(i) Type
+Correctness (TC)measures whether fMFL is accepted by Lean’s type-checker, i.e., ePFL proves eTFL
+without usingsorry.(ii) Semantic Correctness (SC)is evaluated only for type-correct generations
+7
+===== PAGE 8 =====
+and measures whether eTFL is definitionally equal 1 to the gold-standardT FL by prompting Gemini-
+2.5-Pro up to five times to produce a Lean proof of the bi-directional equivalence eTFL ↔T FL using
+a restricted set of tactics (rfl,simp,ring, etc.; details in Appendix A.3). Although relying on an
+LLM judge, it is based on the Lean proof of equivalence rather than the LLM’s judgment alone. TC
+and SC are computed aspass@k, i.e., over the top-kgenerated candidates, fork= 1,2,4,8,16,32.
+5.3 STATE-OF-THE-ARTBASELINES
+SoTA for NL/FL Cross-Modal Retrieval.To our knowledge, no existing model jointly embeds
+theorems and proofs in NL and FL. Pre-trained encoders alone do not yield embeddings suitable
+for meaningful cross-modal retrieval. To illustrate, we evaluate twoSoTA Encoders: Qwen3-
+Embedding-8B (Zhang et al., 2025b) and E5-Mistral-7B-Instruct (Wang et al., 2024a). Qwen3
+allows user-defined output dimensions up to 4096, and we use 512 to match our joint embedding
+model, while E5-Mistral (used by LeanSearch-PS (Shen et al., 2025)) has a fixed dimension of 4096.
+We also include aBaseline Encoder, all-MiniLM-L6-v2 (Reimers & Gurevych, 2020), used for the
+NL encoder in PROOFBRIDGE, producing 384-dim embeddings. All these encoders treat theorem-
+proof pairs as plain text, ignoring the DAG structure of FL proofs, which PROOFBRIDGEexplicitly
+leverages. Retrieval is performed via cosine similarity in the respective embedding spaces.
+SoTA Tools for Proof Auto-Formalization.Existing proof auto-formalization tools include
+DSP (Jiang et al., 2022) which supports only Isabelle; since we target Lean 4, direct comparison
+is not feasible. Another recent tool, FormL4 (Lu et al., 2024), has not released its trained model.
+We therefore compare against three categories: foundation models, SoTA automated formal proof
+synthesis (AFPS) LLMs, and SoTA theorem auto-formalization LLMs. The fourfoundation mod-
+elswe include are GPT-5-mini (OpenAI, 2025) and the Gemini-2.5 (Comanici et al., 2025) variants
+Flash-Lite, Flash, and Pro. We evaluate sevenAFPS LLMs, all trained to generate full FL proofs
+with tactics, the same output space targeted in proof auto-formalization: DeepSeek-Prover-V1.5-
+RL (Xin et al., 2024b), STP model Lean 0320 (Dong & Ma, 2025), Goedel-Prover-SFT (Lin et al.,
+2025), Leanabell-Prover-V2-KM (Zhang et al., 2025a), and three Kimina-Prover variants (Wang
+et al., 2025) (RL-1.7B, Distill-8B, 72B). Lastly, we evaluate twoauto-formalization LLMs: Kimina-
+Autoformalizer-7B (Wang et al., 2025) and Herald-Translator (Gao et al., 2024b).
+5.4 TRAINING ANDEVALUATIONSETUP
+We train our joint embedding model on 90% (35,056 instances) of NUMINAMATH-LEAN-PF and
+evaluate it on the remaining 3,895 instances. The split is domain-stratified across all mathematical
+areas, ensuring hard negatives in the test set. The train split serves as a databaseDof FL theorem-
+proof pairs. PROOFBRIDGE, built on Kimina-Prover-RL-1.7B, is SFT-tuned for NL-to-FL transla-
+tion using
+ 
+MNL, MFL
+
+from NUMINAMATH-LEAN-PF, with the joint embedding model retrieving
+the top-5 relevant FL proofs fromDfor retrieval-augmented SFT and inference. Inference-time
+iterative proof repair is applied, and the model is evaluated onMINIF2F-TEST-PF. See Appen-
+dices A.1–A.2 for implementation and training details, and Appendix A.4 for an example inference.
+TheSoTA Toolsare evaluated in three settings: (a)zero-shot, with no in-context I/O examples; (b)
+random few-shot, with five randomly selected in-context examples; and (c)text-based retrieval few-
+shot, where the top-5 FL theorem-proof pairs are retrieved fromDvia Qwen3-Embedding-8B and
+paired with their NL counterparts as in-context examples. Further, we evaluate aSoTA Two-Step
+setting: a theorem-only auto-formalizer (T1) first translatesT NL to eTFL, and an AFPS LLM (T2)
+then generates⟨ eTFL,ePFL⟩from eTFL, both in zero-shot. Forpass@k, we sample the top-kfrom T1,
+select one that is TC and judged equivalent toT NL by Gemini-2.5-Pro (SC is not used as the gold
+TFL is withheld until the pipeline finishes), and then generate the top-kproof candidates from T2.
+5.5 EXPERIMENTALRESULTS
+NL/FL Cross-Modal Retrieval.Table 1 compares PROOFBRIDGE’s joint embedding model with
+the twoSoTA Encodersand theBaseline Encoder. Since PROOFBRIDGEis obtained by contrastively
+training the NL encoder together with an FL encoder, all improvements are reported relative to the
+original NL encoder (the Baseline Encoder). PROOFBRIDGEachieves consistently higher recall
+rates across all top-Kvalues: for NL→FL, it yields3.28×gain for NL→FL and1.94×for FL→NL
+1We admit some propositional equalities in addition to definitional ones, see details in Appendix A.3
+8
+===== PAGE 9 =====
+Table 1:NL/FL Cross-Modal Retrieval Performance.Retrieval performance ofSoTAandBase-
+lineencoders versus PROOFBRIDGE’s joint embedding. (Q1: 25 th %tile,M: median,Q3: 75 th %tile)
+Method RetrievalDirectionRecall Rate @ K (%)↑MRR↑ Cos. Similarity of top-KRetrieved↑Cos. Similarity of NOT Retrieved↓Gap↑(mMG)K=1 K=5 K=10 K=20 K=50 K=1 K=5 K=10 K=20 K=50 K=1 K=5 K=10 K=20 K=50
+Qwen3-Embedding-8B(SoTA Encoder,8B params)
+NL→FL 46.7571.9682.4987.0493.340.567
+Q1:M:Q3:
+0.740.740.74
+0.670.680.70
+0.620.630.66
+0.600.620.63
+0.570.580.60
+0.3170.3620.410
+0.3170.3620.410
+0.3170.3620.410
+0.3170.3620.409
+0.3170.3620.409 0.29
+FL→NL 44.6868.2679.7983.7887.360.506
+Q1:M:Q3:
+0.760.760.76
+0.660.670.68
+0.630.630.65
+0.620.630.64
+0.590.600.62
+0.3090.3620.418
+0.3090.3620.418
+0.3090.3620.418
+0.3090.3620.418
+0.3080.3620.417 0.30
+E5-Mistral-7B-Instruct(SoTA Encoder,7B params)
+NL→FL 35.60 53.22 60.22 67.82 77.18 0.441
+Q1:M:Q3:
+0.860.860.86
+0.830.830.84
+0.820.830.83
+0.820.820.83
+0.810.810.82
+0.7110.7300.749
+0.7110.7300.749
+0.7110.7300.749
+0.7110.7300.749
+0.7100.7300.749 0.10
+FL→NL 30.27 41.93 46.41 50.83 57.88 0.359
+Q1:M:Q3:
+0.870.870.87
+0.850.850.86
+0.840.850.85
+0.840.840.85
+0.830.830.84
+0.7040.7350.760
+0.7040.7350.760
+0.7040.7350.760
+0.7040.7350.760
+0.7040.7340.759 0.11
+all-MiniLM-L6-v2(Baseline Encoder,22.7M params)
+NL→FL 16.06 30.93 38.63 47.31 60.95 0.237
+Q1:M:Q3:
+0.600.600.60
+0.520.540.55
+0.500.510.53
+0.470.490.51
+0.440.450.58
+0.1470.2100.274
+0.1470.2100.274
+0.1470.2100.273
+0.1470.2090.273
+0.1460.2080.271 0.31
+FL→NL 26.35 45.12 54.28 63.75 75.54 0.355
+Q1:M:Q3:
+0.580.580.58
+0.520.530.54
+0.500.510.53
+0.470.490.51
+0.440.460.48
+0.1420.2080.278
+0.1420.2080.278
+0.1420.2080.277
+0.1420.2070.277
+0.1410.2060.275 0.31
+PROOFBRIDGE(Proposed,22.7M + 218M + 1Mparams)
+NL→FL52.83 79.81 87.06 91.49 95.08 0.650
+Q1:M:Q3:
+0.760.760.76
+0.660.680.71
+0.620.640.68
+0.570.600.64
+0.490.520.58
+-0.134-0.0090.123
+-0.135-0.0100.123
+-0.135-0.0100.122
+-0.135-0.0100.121
+-0.136-0.0120.1170.65
+FL→NL51.23 78.77 86.18 90.50 94.83 0.635
+Q1:M:Q3:
+0.770.770.77
+0.670.690.71
+0.620.640.68
+0.570.600.64
+0.490.520.58
+-0.135-0.0090.124
+-0.135-0.0090.123
+-0.135-0.0090.122
+-0.135-0.0110.121
+-0.136-0.0120.1170.65
+atK= 1. MRR also improves by2.74×and1.79×for NL→FL and FL→NL, respectively. This
+indicates that PROOFBRIDGEmore frequently retrieves the correct cross-modal counterpart among
+the highest-ranked results. For the NL and FL embeddings by PROOFBRIDGE, the median (M) co-
+sine similarity of retrieved cross-modal instances averages0.64across top-K(K= 1,5,10,20,50)
+in both directions, showing that select cross-modal theorem–proof pairs are tightly clustered. In con-
+trast, non-retrieved instances are much farther apart, averaging−0.01. Compared to the Baseline,
+retrieved-pair similarities increase by23%, while non-retrieved similarities decrease by104%.
+PROOFBRIDGEoutperforms theSoTA Encodersin recall and MRR, with a much higher mMG
+despite being 32×smaller, showing a clearer separation between retrieved and non-retrieved items.
+For NL→FL, E5-Mistral-7B-Instruct attains an mMG of0.10, while Qwen3-Embedding-8B reaches
+0.29. We believe these low values arise because:first, these QA-oriented encoders capture coarse
+domain-level signals rather than fine-grained mathematical semantics, so most mathematical texts
+cluster together;second, as plain-text, non-DAG-aware encoders, they rely on superficial lexical
+cues (keywords), but in Lean many proofs share the same tactics, making keyword overlap non-
+discriminative. In contrast, PROOFBRIDGEleverages the DAG to distinguish proofs, achieving an
+mMG of0.65. Overall, encoding Lean proofs via linearized DAG traversals and contrastive align-
+ment with a DAG-aware FL encoder yield an effective joint embedding space, where equivalent
+NL-FL pairs cluster tightly and inequivalent ones remain well separated. This enables reliable re-
+trieval of the most relevant FL demonstrations to condition the LLM during auto-formalization.
+Proof Auto-Formalization.Table 2 reports the proof auto-formalization performance of 13 SoTA
+LLM-based tools.Theorem auto-formalization LLMsachieve 0% TC and SC across all pass@k.
+These models are designed to formalize theorem statements only, leaving proofs assorry. They
+lack knowledge of proof DAGs and tactics, making them unsuitable for end-to-end proof auto-
+formalization. Amongfoundation models, Gemini-2.5-Flash-Lite achieves 2.87% SC and 21.31%
+TC at pass@32, which increase to 4.10% SC, 18.44% TC for Flash and 8.61% SC, 31.56% TC
+for Pro. GPT-5-mini attains 9.02% TC and 34.84% SC at pass@32. They struggle with the strict
+syntax and semantics of specialized FLs like Lean, which are underrepresented in their training
+data. TheSoTA Two-Stepachieves 43.44% SC and 59.43% TC, but it is prone to cascading errors:
+an incorrect FL theorem from the first model causes the second to produce a semantically incorrect
+theorem-proof pair. Among theSoTA AFPS LLMs, Kimina-Prover-72B achieves the strongest zero-
+shot performance at pass@32, with 46.31% SC and 79.51% TC. We build PROOFBRIDGEon top of
+a smaller variant, Kimina-Prover-RL-1.7B, by retrieving five relevant FL proofs via NL/FL cross-
+modal retrieval and using them for retrieval-augmented SFT and inference, along with iterative proof
+repair. PROOFBRIDGEsurpasses the zero-shot performance of Kimina-Prover-RL-1.7B by +22.54%
+SC and +20.49% TC, and its random few-shot performance by +31.14% SC and +1.64% TC.
+In Figure 3, we present the pass@32 performance across mathematical domains. Following the
+taxonomy by Zheng et al. (2021), the benchmark includes 6 induction/sequence (2.46%), 69 number-
+theory (28.28%), 90 algebra (36.89%), and 79 contest problems (32.38%) sourced from AIME,
+AMC, and IMO. PROOFBRIDGEperforms best on number theory, achieving over 85% SC, while
+contest problems remain the most challenging, reaching only about 35% SC.
+9
+===== PAGE 10 =====
+Table 2:Proof Auto-Formalization Performance.Comparison of LLM-based tools onSemantic
+Correctness (SC)andType Correctness (TC)across pass@kmetrics (k∈ {1,2,4,8,16,32}).
+Setting LLM/Tool Semantic Correctness (SC) (%)↑Type Correctness (TC) (%)↑
+pass@1 pass@2 pass@4 pass@8 pass@16 pass@32 pass@1 pass@2 pass@4 pass@8 pass@16 pass@32
+SoTA Tools(zero-shot)
+Kimina-Prover-RL-1.7B 9.02 13.93 22.54 30.33 35.25 40.16 26.23 41.80 56.15 62.70 68.03 75.00Kimina-Prover-Distill-8B 10.66 18.85 23.77 32.38 37.70 41.80 27.05 43.03 58.20 63.52 72.95 75.82Kimina-Prover-72B 12.70 21.31 25.00 34.84 38.52 43.03 30.33 45.08 61.07 69.26 75.41 79.51
+SoTA Tools(randomfew-shot)
+Kimina-Autoformalizer-7B 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00Herald-Translator 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00Gemini-2.5-Flash-Lite 0.00 0.00 0.00 0.00 1.23 2.87 0.82 4.51 9.02 13.93 18.03 21.31Gemini-2.5-Flash 0.00 0.82 2.05 2.86 3.28 4.10 2.45 4.92 7.38 12.30 15.98 18.44Gemini-2.5-Pro 1.23 1.23 3.28 4.92 6.97 8.61 9.84 13.52 18.85 23.77 29.10 31.56GPT-5-mini 0.41 1.23 4.51 6.97 7.38 9.02 4.92 9.43 20.08 28.28 32.38 34.84DeepSeek-Prover-V1.5-RL 3.69 6.15 8.61 9.02 11.07 12.30 8.20 14.34 19.67 24.18 28.68 35.66STPmodelLean0320 4.51 6.56 8.20 9.84 11.48 13.11 12.70 18.03 23.36 28.69 33.61 39.34Goedel-Prover-SFT 4.92 5.33 7.38 8.20 12.70 16.39 13.52 17.21 25.41 31.56 36.88 42.21Leanabell-Prover-V2-KM 6.97 9.43 10.66 13.52 15.16 18.03 16.80 21.31 27.87 37.30 41.39 50.41Kimina-Prover-RL-1.7B 6.15 12.30 17.62 22.13 27.46 31.56 26.23 42.21 60.66 74.18 88.1193.85Kimina-Prover-Distill-8B 7.38 11.89 16.39 24.18 28.69 32.38 24.59 44.26 61.89 75.00 85.25 89.34Kimina-Prover-72B 10.25 13.93 18.85 25.00 31.35 37.30 30.74 45.49 62.70 77.8786.89 91.39
+SoTA Tools(text-based retrievalfew-shot)
+Kimina-Prover-RL-1.7B 6.15 12.70 18.85 22.54 28.28 32.78 26.63 43.39 58.68 70.66 86.36 89.75Kimina-Prover-Distill-8B 8.61 13.52 21.72 28.28 34.02 36.07 28.28 46.28 59.92 71.90 83.47 86.07Kimina-Prover-72B 12.29 14.34 24.59 29.51 37.70 44.26 31.1545.0864.8875.62 86.78 88.93
+SoTA Two-StepHerald-Translator→Kimina-Prover-Distill-8B14.7519.26 27.05 33.20 38.52 43.44 30.33 32.79 43.03 48.36 54.10 59.43
+Our ToolPROOFBRIDGE(SFT only) 6.97 13.52 19.26 24.18 29.92 34.84 27.87 45.90 60.66 66.39 72.13 78.69PROOFBRIDGE(Retrieval-augmt. SFT) 13.11 20.90 27.8735.6647.9555.3329.92 46.3160.25 71.31 83.20 89.75PROOFBRIDGE(Retrieval-augmt. SFT + Repair)16.39 25.41 29.51 37.70 50.41 62.70 32.79 47.1364.7578.69 90.16 95.49
+5.6 ABLATIONSTUDIES
+A
+A
+A
+A
+B
+B
+BB
+CC
+C
+C
+Contest
+Problem
+Induction/
+Sequence
+Algebra Number
+Theory
+0
+20
+40
+60
+80
+100 DD
+D
+D
+Domain-wise Test Instances (%)
+Both type- and semantically-correct ( SC)
+Type-correct only ( TC−SC)
+T ools left→right (pass@32 performance):
+A. Gemini-2.5-Pro (random few-shot)
+B. DeepSeek-Prover-V1.5-RL (random few-shot)
+C. Kimina-Prover-72B (text-based retr. few-shot)
+D. ProofBridge (Retr-augmt. SFT + Repair)
+Figure 3:Category-wise Results.
+Proof auto-formalization performance
+across mathematical domains.
+To assess the effect of in-context examples, Table 2 re-
+ports zero-shot, random few-shot, and text-based retrieval
+few-shot performance for three Kimina-Prover variants
+(72B, Distill-8B, and RL-1.7B). From the pass@32 results,
+Kimina-Prover-RL-1.7B achieves40.16% SC and75.00%
+TC in the zero-shot setting. When random examples are
+added, SC drops to31.56% while TC rises to93.85%, with
+similar trends across variants. This indicates that random
+examples improve TC (syntax) but hurt SC by causing the
+model to hallucinate semantically misaligned proofs. With
+text-based retrieval via Qwen3-Embedding-8B, SC rises to
+32.38% but TC declines, likely because QA-based retrieval
+favors proofs with similar tactics, reducing tactic diversity.
+This highlights the need for retrieving semantically relevant
+examples via a DAG-aware encoder, as in PROOFBRIDGE.
+To quantify the contribution of each component of PROOF-
+BRIDGE, we perform an ablation over three variants.PROOFBRIDGE(SFT), fine-tuned on labeled
+NL–FL pairs and evaluated in the few-shot setting with semantically relevant examples via our
+joint-embedding model, improves SC by+2.06% but reduces TC by−11.06% relative to Kimina-
+Prover-RL-1.7B (text-based retrieval few-shot). Next, inPROOFBRIDGE(Retrieval-augmented
+SFT), we fine-tune the LLM with semantically relevant FL proofs included in the input, achiev-
+ing+22.55% SC.PROOFBRIDGE(Retrieval-augmented SFT + Repair), adding iterative proof
+repair, yields the best results:+29.92% SC and+5.74% TC over the same baseline. Relative to
+Kimina-Prover-RL-1.7B (random few-shot), the improvements are+31.14% SC and+1.64% TC.
+6 CONCLUSION
+We present PROOFBRIDGE, a unified framework for NL-to-Lean proof auto-formalization that
+translates both theorems and proofs end-to-end. At its core is a joint embedding model of NL and
+FL that encodes Lean proof DAGs, capturing tactic sequences and dependency structures. It enables
+highly effective cross-modal retrieval of semantically relevant FL proofs. These retrieved proofs
+act as demonstrations, guiding retrieval-augmented fine-tuning of an LLM. An iterative verifier-
+guided repair loop further refines generated proofs by combining Lean type-checking with semantic
+equivalence checking to ensure correctness. Evaluated onMINIF2F-TEST-PF, PROOFBRIDGEsig-
+nificantly outperforms state-of-the-art LLMs in both semantic correctness (by bi-directional equiva-
+lence proving) and type correctness, demonstrating that integrating structured embeddings, retrieval
+guidance, and verifier feedback leads to more reliable proof auto-formalization.
+10
+===== PAGE 11 =====
+REFERENCES
+Bruno Barras, Samuel Boutin, Cristina Cornes, Judica ¨el Courant, Yann Coscoy, David Delahaye,
+Daniel de Rauglaudre, Jean-Christophe Filli ˆatre, Eduardo Gim ´enez, Hugo Herbelin, et al. The
+Coq Proof Assistant Reference Manual.INRIA, version, 6(11), 1999.
+Kevin Buzzard. Formalising mathematics. Lecture notes from a course at Imperial
+College London, 2022. URLhttps://github.com/ImperialCollegeLondon/
+formalising-mathematics.
+Gheorghe Comanici, Eric Bieber, Mike Schaekermann, Ice Pasupat, Noveen Sachdeva, Inderjit
+Dhillon, Marcel Blistein, Ori Ram, Dan Zhang, Evan Rosen, et al. Gemini 2.5: Pushing the
+frontier with advanced reasoning, multimodality, long context, and next generation agentic capa-
+bilities.arXiv preprint arXiv:2507.06261, 2025.
+Google Deepmind. AI achieves Silver-Medal Standard solving International Mathematical
+Olympiad Problems, 2024. URLhttps://deepmind.google/discover/blog/
+ai-solves-imo-problems-at-silver-medal-level/. Accessed: Sep, 2025.
+Kefan Dong and Tengyu Ma. Beyond Limited Data: Self-play LLM Theorem Provers with Iterative
+Conjecturing and Proving.arXiv preprint arXiv:2502.00212, 2025.
+Guoxiong Gao, Haocheng Ju, Jiedong Jiang, Zihan Qin, and Bin Dong. A Semantic Search Engine
+for Mathlib4.arXiv preprint arXiv:2403.13310, 2024a.
+Guoxiong Gao, Yutong Wang, Jiedong Jiang, Qi Gao, Zihan Qin, Tianyi Xu, and Bin Dong. Herald:
+A Natural Language Annotated Lean 4 Dataset.arXiv preprint arXiv:2410.10878, 2024b.
+Jesse Michael Han, Jason Rute, Yuhuai Wu, Edward Ayers, and Stanislas Polu. Proof Artifact Co-
+Training for Theorem Proving with Language Models. InInternational Conference on Learning
+Representations, 2022.
+John Harrison. HOL Light: An Overview. InInternational Conference on Theorem Proving in
+Higher Order Logics, pp. 60–66. Springer, 2009.
+Prithwish Jana. NeuroSymbolic LLM for mathematical reasoning and software engineering. In
+Proceedings of the Thirty-Third International Joint Conference on Artificial Intelligence (IJCAI),
+pp. 8492–8493, 2024.
+Prithwish Jana, Piyush Jha, Haoyang Ju, Gautham Kishore, Aryan Mahajan, and Vijay Ganesh.
+CoTran: An LLM-based Code Translator using Reinforcement Learning with Feedback from
+Compiler and Symbolic Execution. InProceedings of the 27th European Conference on Artificial
+Intelligence (ECAI), pp. 4011–4018, 2024.
+Piyush Jha, Prithwish Jana, Pranavkrishna Suresh, Arnav Arora, and Vijay Ganesh. RLSF: Fine-
+tuning LLMs via Symbolic Feedback. InProceedings of the 28th European Conference on Arti-
+ficial Intelligence (ECAI), 2025.
+Albert Q Jiang, Sean Welleck, Jin Peng Zhou, Wenda Li, Jiacheng Liu, Mateja Jamnik, Timoth ´ee
+Lacroix, Yuhuai Wu, and Guillaume Lample. Draft, Sketch, and Prove: Guiding Formal Theorem
+Provers with Informal Proofs.arXiv preprint arXiv:2210.12283, 2022.
+Albert Q Jiang, Wenda Li, and Mateja Jamnik. Multi-language Diversity Benefits Autoformaliza-
+tion.Advances in Neural Information Processing Systems, 37:83600–83626, 2024.
+Albert Qiaochu Jiang, Wenda Li, Jesse Michael Han, and Yuhuai Wu. LISA: Language models of
+ISAbelle proofs. In6th Conference on Artificial Intelligence and Theorem Proving, pp. 378–392,
+2021.
+Leanprover. leanprover-community/repl: A simple repl for lean 4, 2025. URLhttps://
+github.com/leanprover-community/repl. Accessed: Sep, 2025.
+11
+===== PAGE 12 =====
+Jia Li, Edward Beeching, Lewis Tunstall, Ben Lipkin, Roman Soletskyi, Shengyi Costa Huang,
+Kashif Rasul, Longhui Yu, Albert Jiang, Ziju Shen, Zihan Qin, Bin Dong, Li Zhou, Yann
+Fleureau, Guillaume Lample, and Stanislas Polu. NuminaMath.[https://huggingface.
+co/AI-MO/NuminaMath-1.5](https://github.com/project-numina/
+aimo-progress-prize/blob/main/report/numina_dataset.pdf), 2024.
+Yong Lin, Shange Tang, Bohan Lyu, Jiayun Wu, Hongzhou Lin, Kaiyu Yang, Jia Li, Mengzhou Xia,
+Danqi Chen, Sanjeev Arora, et al. Goedel-Prover: A Frontier Model for Open-Source Automated
+Theorem Proving.arXiv preprint arXiv:2502.07640, 2025.
+Qi Liu, Xinhao Zheng, Xudong Lu, Qinxiang Cao, and Junchi Yan. Rethinking and Improving
+Autoformalization: Towards a Faithful Metric and a Dependency Retrieval-based Approach. In
+The Thirteenth International Conference on Learning Representations, 2025.
+Jianqiao Lu, Yingjia Wan, Zhengying Liu, Yinya Huang, Jing Xiong, Chengwu Liu, Jianhao Shen,
+Hui Jin, Jipeng Zhang, Haiming Wang, et al. Process-driven Autoformalization in Lean 4.arXiv
+preprint arXiv:2406.01940, 2024.
+Norman Megill and David A Wheeler.Metamath: A Computer Language for Mathematical Proofs.
+Lulu. com, 2019.
+Leonardo de Moura and Sebastian Ullrich. The Lean 4 Theorem Prover and Programming Lan-
+guage. InAutomated Deduction–CADE 28: 28th International Conference on Automated Deduc-
+tion, Virtual Event, July 12–15, 2021, Proceedings 28, pp. 625–635. Springer, 2021.
+Tobias Nipkow, Markus Wenzel, and Lawrence C Paulson.Isabelle/HOL: A Proof Assistant for
+Higher-order Logic. Springer, 2002.
+NuminaMath. minif2f test. Hugging Face Dataset, September.23 2025. URLhttps://
+huggingface.co/datasets/AI-MO/minif2f_test. Version 1.0, Apache-2.0 Li-
+cense, 244 rows.
+OpenAI. Introducing gpt-5, 2025. URLhttps://openai.com/index/
+introducing-gpt-5/. Accessed: 2025-09-23.
+Lawrence C Paulsson and Jasmin C Blanchette. Three Years of Experience with Sledgehammer, a
+Practical Link Between Automatic and Interactive Theorem Provers. InProceedings of the 8th
+International Workshop on the Implementation of Logics (IWIL-2010), Yogyakarta, Indonesia.
+EPiC, volume 2, 2012.
+Gabriel Poesia and Noah D Goodman. Peano: Learning Formal Mathematical Reasoning.Philo-
+sophical Transactions of the Royal Society A, 381(2251):20220044, 2023.
+Auguste Poiroux, Gail Weiss, Viktor Kunˇcak, and Antoine Bosselut. Reliable Evaluation and Bench-
+marks for Statement Autoformalization. InProceedings of the 2025 Conference on Empirical
+Methods in Natural Language Processing, pp. 17958–17980, 2025.
+Stanislas Polu and Ilya Sutskever. Generative Language Modeling for Automated Theorem Proving.
+arXiv preprint arXiv:2009.03393, 2020.
+Nils Reimers and Iryna Gurevych. Sentence-Transformers: Multilingual Sentence Embeddings
+using BERT and XLNet.https://www.sbert.net/, 2020.
+ZZ Ren, Zhihong Shao, Junxiao Song, Huajian Xin, Haocheng Wang, Wanjia Zhao, Liyue Zhang,
+Zhe Fu, Qihao Zhu, Dejian Yang, et al. Deepseek-Prover-v2: Advancing Formal Mathe-
+matical Reasoning via Reinforcement Learning for Subgoal Decomposition.arXiv preprint
+arXiv:2504.21801, 2025.
+Ziju Shen, Naohao Huang, Fanyi Yang, Yutong Wang, Guoxiong Gao, Tianyi Xu, Jiedong Jiang,
+Wanyi He, Pu Yang, Mengzhou Sun, et al. REAL-Prover: Retrieval Augmented Lean Prover for
+Mathematical Reasoning.arXiv preprint arXiv:2505.20613, 2025.
+Terence Tao. A maclaurin type inequality.arXiv preprint arXiv:2310.05328, 2023.
+12
+===== PAGE 13 =====
+Amitayush Thakur, Yeming Wen, and Swarat Chaudhuri. A Language-Agent Approach to Formal
+Theorem-Proving. 2023.
+Shubham Ugare, Tarun Suresh, Hangoo Kang, Sasa Misailovic, and Gagandeep Singh. SynCode:
+LLM Generation with Grammar Augmentation.arXiv preprint arXiv:2403.01632, 2024.
+Haiming Wang, Mert Unsal, Xiaohan Lin, Mantas Baksys, Junqi Liu, Marco Dos Santos, Flood
+Sung, Marina Vinyes, Zhenzhe Ying, Zekai Zhu, et al. Kimina-Prover Preview: Towards Large
+Formal Reasoning Models with Reinforcement Learning.arXiv preprint arXiv:2504.11354, 2025.
+Liang Wang, Nan Yang, Xiaolong Huang, Linjun Yang, Rangan Majumder, and Furu Wei. Improv-
+ing Text Embeddings with Large Language Models. InProceedings of the 62nd Annual Meeting
+of the Association for Computational Linguistics (Volume 1: Long Papers), pp. 11897–11916,
+2024a.
+Ruida Wang, Jipeng Zhang, Yizhen Jia, Rui Pan, Shizhe Diao, Renjie Pi, and Tong Zhang. Theorem-
+Llama: Transforming General-purpose LLMs into Lean4 Experts. InConference on Empirical
+Methods in Natural Language Processing (EMNLP), pp. 11953–11974, 2024b.
+Yuhuai Wu, Albert Qiaochu Jiang, Wenda Li, Markus Rabe, Charles Staats, Mateja Jamnik, and
+Christian Szegedy. Autoformalization with Large Language Models.Advances in Neural Infor-
+mation Processing Systems, 35:32353–32368, 2022.
+Yutong Wu, Di Huang, Ruosi Wan, Yue Peng, Shijie Shang, Chenrui Cao, Lei Qi, Rui Zhang, Zidong
+Du, Jie Yan, et al. Stepfun-formalizer: Unlocking the autoformalization potential of llms through
+knowledge-reasoning fusion.arXiv preprint arXiv:2508.04440, 2025.
+Huajian Xin, Daya Guo, Zhihong Shao, Zhizhou Ren, Qihao Zhu, Bo Liu, Chong Ruan, Wenda Li,
+and Xiaodan Liang. DeepSeek-Prover: Advancing Theorem Proving in LLMs through Large-
+Scale Synthetic Data.arXiv preprint arXiv:2405.14333, 2024a.
+Huajian Xin, ZZ Ren, Junxiao Song, Zhihong Shao, Wanjia Zhao, Haocheng Wang, Bo Liu, Liyue
+Zhang, Xuan Lu, Qiushi Du, et al. Deepseek-prover-v1. 5: Harnessing proof assistant feedback
+for reinforcement learning and monte-carlo tree search.arXiv preprint arXiv:2408.08152, 2024b.
+Kaiyu Yang. minif2f-lean4. GitHub repository, 2025. URLhttps://github.com/
+yangky11/miniF2F-lean4.
+Kaiyu Yang, Aidan Swope, Alex Gu, Rahul Chalamala, Peiyang Song, Shixing Yu, Saad Godil,
+Ryan Prenger, and Anima Anandkumar. LeanDojo: Theorem proving with retrieval-augmented
+language models. InNeural Information Processing Systems (NeurIPS), 2023.
+Huaiyuan Ying, Zijian Wu, Yihan Geng, Jiayu Wang, Dahua Lin, and Kai Chen. Lean Workbook:
+A Large-scale Lean Problem Set Formalized from Natural Language Math Problems.Advances
+in Neural Information Processing Systems, 37:105848–105863, 2024.
+Jingyuan Zhang, Qi Wang, Xingguang Ji, Yahui Liu, Yang Yue, Fuzheng Zhang, Di Zhang, Guorui
+Zhou, and Kun Gai. Leanabell-prover: Posttraining scaling in formal reasoning.arXiv preprint
+arXiv:2504.06122, 2025a.
+Yanzhao Zhang, Mingxin Li, Dingkun Long, Xin Zhang, Huan Lin, Baosong Yang, Pengjun Xie,
+An Yang, Dayiheng Liu, Junyang Lin, et al. Qwen3 Embedding: Advancing Text Embedding and
+Reranking Through Foundation Models.arXiv preprint arXiv:2506.05176, 2025b.
+Kunhao Zheng, Jesse Michael Han, and Stanislas Polu. MiniF2F: A Cross-System Benchmark for
+Formal Olympiad-level Mathematics.arXiv preprint arXiv:2109.00110, 2021.
+Yuhao Zhou. Retrieval-Augmented TLAPS Proof Generation with Large Language Models.arXiv
+preprint arXiv:2501.03073, 2025.
+13
+===== PAGE 14 =====
+A APPENDIX
+A.1 REPRODUCIBILITY
+All implementations in this work, including dataset construction, model training, cross-modal re-
+trieval, inference, and evaluation, use Python 3.12.10 and Lean v4.15.0. Experiments were con-
+ducted on a high-performance AlmaLinux 9.5 (Teal Serval) cluster with a single Intel Xeon Platinum
+8480+ CPU (32 cores, 2.0-4.0 GHz), 251 GiB of RAM, and one NVIDIA H100 GPU.
+A.2 TRAINING ANDINFERENCEHYPERPARAMETERS
+NL/FL Cross-Modal Retrieval.We train two dense encoders to embed NL and FL
+theorem+proof pairs into a shared semantic space. The NL encoder is initialized from
+all-MiniLM-L6-v2(Reimers & Gurevych, 2020), while the FL encoder builds on Lean-
+Dojo’s (Yang et al., 2023)ByT5-based proof-state encoder, extended to process a linearized traversal
+of the proof DAG. Each encoder is equipped with a projection head that maps representations into a
+shared embedding space of dimensiond= 512, with a dropout rate of0.1. During fine-tuning, we
+update only the top layers of each encoder to retain their pretrained linguistic and structural priors.
+Specifically, we train the last 3 layers of the NL encoder and the last 2 layers of the FL encoder. We
+set the maximum token length to 512 for both NL and FL sequences. The model is optimized using
+our symmetric contrastive objective (Equation 1) with temperatureτ= 0.07, trained using AdamW
+with a learning rate of1×10 −5, weight decay of0.01, and a batch size of32. Training is run for10
+epochs with gradient accumulation steps set to4. We also enable gradient checkpointing to reduce
+memory usage during fine-tuning.
+Proof Auto-Formalization.PROOFBRIDGEbuilds on Kimina-Prover-RL-1.7B (Wang et al.,
+2025), which we further fine-tune for NL→FL translation using paired data
+ 
+MNL, MFL
+
+from
+NUMINAMATH-LEAN-PF. During both SFT and inference, our NL/FL cross-modal retrieval model
+gets the top-5 most relevant FL proofs fromD, which are provided as in-context demonstrations to
+guide Lean proof synthesis. We use the HuggingFace Trainer for supervised fine-tuning with the
+following settings: a per-device batch size of8and BF16 training enabled. Training is run for5
+epochs with a learning rate of5×10 −6, cosine decay scheduling, and a warmup ratio of0.05.
+For all SoTA baselines in Table 2, we compute pass@k using stochastic decoding. Specifically,
+we run LLM inference with a temperature of0.6and top-p sampling of0.95, ensuring sufficient
+diversity across generated candidates.
+A.3 SEMANTICEQUIVALENCE OFLEAN THEOREMS
+The task of autoformalization is to convert a mathematical theorem and proof from natural language
+into a formal language, such as Lean. When evaluating the performance of such systems, we propose
+two criteria for evaluation:type correctnessandsemantic equivalence. Type correctness, which
+requires that the generated Lean proof is accepted by the Lean type-checker, is straightforward to
+verify and serves as the standard evaluation metric in the field. However, semantic equivalence,
+ensuring the FL theorem faithfully represents the meaning of the original NL theorem, presents a far
+greater challenge. To the best of our knowledge, semantic equivalence has not been systematically
+evaluated in prior work. This section introduces a novel methodology towards addressing this gap.
+While directly measuring the semantic alignment between a NL theorem and a Lean theorem is an
+unsolved challenge, showing the logical equivalence of two Lean theorems is a tractable task. Our
+training dataset, NUMINAMATH-LEAN-PF, contains pairs of⟨T NL, TFL⟩where most of theT FL
+were manually created by experts at Numina. We treat these high-qualityT FL theorems as gold-
+standard references, assuming they are faithful translations of theirTNL counterparts. This allows us
+to reduce the intractable problem of verifying a model’s generated theoremeTFL against the original
+TNL to the more tractable task of checking for logical equivalence between eTFL and the golden
+referenceT FL, which can be checked in Lean itself.
+To be more specific, we enforce this semantic equivalence check by proving the logical biconditional
+eTFL ↔T FL in Lean. Theorems like eTFL andT FL are of typePropin Lean. The following theorem
+14
+===== PAGE 15 =====
+from Mathlib states that for any two propositions, a logical biconditional between two propositions
+is itself logically equivalent to their propositional equality:
+theorem propext_iff{a b : Prop} :
+a = b↔(a↔b)
+The task thus converts to proving the equality eTFL =T FL within Lean. This requires clarifying the
+specific notion of equality being used, as Lean distinguishes between three primary types:syntactic,
+definitional, andpropositionalBuzzard (2022). Syntactic equality is the strictest form of equality in
+Lean, as it only admits expressions that are structurally identical according to their Abstract Syntax
+Trees, without any computation or reduction. Definitional equality is a more relaxed form of equality
+than syntactic equality, where two expressions are considered equal if they compute or reduce to the
+same normal form. Propositional equality is the weakest form of equality, and also the standard
+notion of equality used in mathematical theorems. Two termsa, bare propositionally equal in
+Lean if you can construct a proof term for the propositiona = b.
+For our evaluation, we seek to measure how closely a eTFL matches theT FL. The strictest criterion,
+syntactic equality, is too restrictive given the current state-of-the-art, as it would fail valid theorems
+with trivial notational differences. Conversely, full propositional equality can be too permissive; a
+proof of equivalence can be arbitrarily complex, making it difficult to automate and decide.
+Therefore, we adopt a pragmatic compromise: we check fordefinitional equalitysupplemented by
+a form ofbounded propositional equality. This means we primarily check ifeTFL andT FL reduce to
+the same normal form, but we also permit some propositional equality, provided they can be proven
+using a collection of tactics so that their proof complexity is bounded.
+We then leverage Gemini 2.5 Pro as an automated equivalence checker. The model is prompted
+to synthesize a proof for the biconditional theorem ( eTFL ↔T FL), with instructions limiting it to
+a specific subset of available tactics. This restricted set includes three powerful automated tactics,
+rfl,simp, andring, each is designed to discharge a specific class of goals:rflfor definitional
+equality,simpfor simplification, andringfor polynomial identities.
+As definitional equality is our primary target, the equivalence checker first attempts to solve the goal
+with therfltactic. This single tactic should suffice for the majority of cases. Ifrflfails, the
+checker then triessimp. This tactic performs additional simplifications by rewriting the goal using
+theorems from Mathlib that are tagged for its use. Critically, we usesimpwithout any arguments.
+Providing explicit arguments would require a demanding search for the correct lemmas and could
+introduce unbounded complexity, violating our goal of a bounded proof search. Furthermore, the
+need forsimpwith arguments could imply that the required rewrite is non-trivial, since the default
+simplification set contains most of the trivial facts 2. Since our goal is to ensure a close correspon-
+dence between eTFL andT FL, a proof requiring such a targeted rewrite indicates a semantic distance
+that we classify as a mismatch. Theringtactic is a valuable complement to the previous tactics
+as it specializes in proving polynomial equalities. Theringtactic operates by reducing arithmetic
+expressions to a canonical normal form. This allows it to prove the equivalence of expressions that
+are algebraically identical but not definitionally so, such asxˆ2andx * x, whichrfland default
+simpwould otherwise fail to solve.
+The three tactics discussed above cover most of the direct equivalences we aim to check. The re-
+maining tactics in our instruction set are designed for a more nuanced case: proving the biconditional
+when two theorems differ only in their use of auxiliary variables. We observed that human experts
+and language models may make different but equally valid decisions on whether to introduce an
+auxiliary variable. We therefore classify such theorems as equivalent. For example, consider the
+following:
+def Prop1 := (∀(b h v :R), (0 < b∧0 < h∧0 < v)→(v = 1 / 3 * (b *
+h))→(b = 30)→(h = 13 / 2)→v = 65)
+def Prop2 := (∀{B h :R}, (B = 30)→(h = 6.5)→(1 / 3) * B * h = 65)
+example : Prop1↔Prop2 := by
+2It is important to note that the default simp set intentionally excludes lemmas like associativity and com-
+mutativity, as they can cause the simplifier to loop indefinitely. However, since these lemmas primarily concern
+algebraic expressions, they can be handled by theringtactic.
+15
+===== PAGE 16 =====
+constructor
+·intro
+simp
+ring
+·simp
+intros
+nlinarith
+The main difference between the two propositionsProp1andProp2is the presence of the auxiliary
+variablevin one. To prove that such theorems are equivalent, one must typically prove the bicon-
+ditional by separately proving the implications of both direction. This requires a step-by-step proof
+construction, and the tactics above are included in our instruction set.
+Finally, we note that the LLM judge’s role is only to synthesize a biconditional proof under the
+bounded tactic set described above; the produced proof is then fully type-checked by the Lean
+kernel, so the SC decision ultimately depends on Lean’s verifier (making the metric conservative
+rather than prone to false positives).
+Comparison with Existing Semantic Correctness Metrics.Prior work has proposed similar se-
+mantic correctness metrics, including BEq (Liu et al., 2025; Wu et al., 2025) and its extensions
+BEq+ (Poiroux et al., 2025). While the general idea behind our SC metric and BEq is similar, both
+aiming to establish bidirectional equivalence in Lean, the sets of allowed tactics differ. Because the
+notion of equivalence depends on the permitted tactics, these differences lead to meaningful distinc-
+tions between SC and BEq. BEq+ is a reference-based metric inspired by BEq and uses a set of
+tactics comparable to SC. However, BEq+ is deterministic and CPU-efficient, while SC relies on an
+LLM-based proof synthesizer. This creates a trade-off: the LLM can capture equivalences beyond
+the reach of the deterministic procedure, whereas BEq+ provides a reproducible evaluation.
+ConsiderProp1andProp2above as an example.Prop1(gold-standard FL theorem from miniF2F-
+Test-PF) explicitly introduces an auxiliary variablevto denote volume, whereasProp2(produced
+by Kimina-Prover-RL-1.7B) omits the auxiliary variable and substitutes the corresponding formula
+directly. The tactic set allowed by BEq is not expressive enough to establish equivalence in such
+cases, so these theorems would not be recognized as equivalent under BEq. Our SC metric, by
+contrast, was specifically designed to handle such variations, reflecting the fact that human experts
+may also differ in whether they introduce auxiliary variables. By explicitly handling these variations
+and using LLM-generated bidirectional proofs that are type-checked, SC provides an evaluation that
+is both more lenient and faithful in assessing the performance of auto-formalization models.
+A.4 ILLUSTRATIVEEXAMPLE
+We present an example of an NL theorem+proof pair fromMINIF2F-TEST-PF and compare the
+pass@1output of proof auto-formalization generated by Kimina-Prover-RL-1.7B in the text-based
+retrieval few-shot setting with that produced by PROOFBRIDGE(using Retrieval-augmented SFT
++ Repair). We first show the retrievals of semantically relevant FL theorem+proof pairs fromD,
+followed by thepass@1output proof auto-formalization generated by PROOFBRIDGE. In this
+example, the output by Kimina-Prover-RL-1.7B is type-correct (TC) but not semantically correct
+(SC), i.e., it is not bi-directionally equivalent to the gold-standard Lean proof. In contrast, the output
+by PROOFBRIDGEis both TC and SC.
+Input NL theorem+proof pair(MINIF2F-TEST-PF)
+<informal theorem>
+A point(x, y)on the coordinate plane with both coordinates negative is a distance of 6 units from the
+x-axis. It is a distance of 15 units from the point(8,3). It is a distance √nfrom the origin. What isn?
+Show that it is 52.
+</informal theorem>
+<informal proof>
+16
+===== PAGE 17 =====
+We know thaty=−6from the given information. By the distance formula, we have the equationp
+(x−8) 2 + (−6−3) 2 = 15. Solving, we have
+p
+(x−8) 2 + (−6−3) 2 = 15
+x2 −16x+ 64 + 81 = 225
+x2 −16x−80 = 0
+(x−20)(x+ 4) = 0
+Thus,x+ 4 = 0orx−20 = 0, sox=−4orx= 20.x=−4by the given conditions. Thus, our point
+is(−4,−6)and is a distance of
+p
+(−4)2 + (−6)2 =
+√
+52units from the origin.n= 52.
+</informal proof>
+Gold-standard Lean theorem(MINIF2F-TEST-PF)
+import Mathlib
+import Aesop
+set_option maxHeartbeats 0
+open BigOperators Real Nat Topology Rat
+theorem mathd_algebra_288 (x y :R) (n : NNReal) (h 0 : x < 0∧y < 0) (h 1 : abs y = 6)
+(h2 : Real.sqrt ((x - 8) ˆ 2 + (y - 3) ˆ 2) = 15)
+(h3 : Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt n) : n = 52 := by
+sorry
+Output Lean theorem+proof pair by Kimina-Prover-RL-1.7B
+(text-based retrieval few-shot setting)
+import Mathlib
+/- A point (x,y) on the coordinate plane with both coordinates negative is a distance of
+6 units from the x-axis. It is a distance of 15 units from the point (8,3). It is a
+distance \sqrt{n} from the origin. What is n? Show that it is 52.-/
+theorem algebra_60927 (n :N) (hn : n≥1) (h :∃x y :R, x < 0∧y < 0∧|y| = 6∧ √
+((x - 8)ˆ2 + (y - 3)ˆ2) = 15∧ √(xˆ2 + yˆ2) = √n) : n = 52 := by
+rcases h with⟨x, y, hx, hy, h1, h2, h3⟩
+have hy1 : y = -6 := by
+cases’ abs_cases y with hy2 hy2
+·linarith
+·linarith
+have h2’ : (x - 8)ˆ2 + (y - 3)ˆ2 = 225 := by
+calc
+(x - 8)ˆ2 + (y - 3)ˆ2 = ( √((x - 8)ˆ2 + (y - 3)ˆ2)) ˆ 2 := by rw [Real.sq_sqrt];
+positivity
+_ = 15 ˆ 2 := by rw [h2]
+_ = (225 :R) := by norm_num
+rw [hy1] at h2’
+have h2x : (x - 8)ˆ2 = 144 := by nlinarith
+have hx1 : x = -4 := by
+nlinarith [h2x, hx]
+have h3’ : xˆ2 + yˆ2 = (n :R) := by
+calc
+xˆ2 + yˆ2 = ( √(xˆ2 + yˆ2)) ˆ 2 := by rw [Real.sq_sqrt]; positivity
+_ = ( √n) ˆ 2 := by rw [h3]
+_ = (n :R) := by rw [Real.sq_sqrt]; positivity
+rw [hx1, hy1] at h3’
+have hn1 : (n :R) = 52 := by nlinarith
+have hn2 : n = 52 := by
+exact_mod_cast hn1
+exact_mod_cast hn2
+Note that, although the Lean theorem generated by Kimina-Prover-RL-1.7B is type-correct (TC), it
+differs semantically from the gold-standard theorem. The main difference lies in the quantification
+of variables. In the gold-standard theorem, the variablesx, y, nare universally quantified as explicit
+arguments, and all hypotheses are stated as direct assumptions; this asserts that for any triple(x, y, n)
+satisfying the geometric constraints,n= 52. In contrast, the Kimina-Prover-RL-1.7B output uni-
+versally quantifiesnbut existentially quantifiesxandywithin the hypotheses. This more accurately
+reflects the intended geometric meaning: for a givennsatisfying the distance constraints, there exists
+17
+===== PAGE 18 =====
+a point(x, y)realizing those constraints, and consequentlyn= 52. Therefore, while both theorems
+are syntactically valid in Lean, they encode slightly different logical statements. This difference pre-
+vents an LLM judge from producing a type-checkable proof of bi-directional equivalence between
+the two theorems. As a result, the Kimina-Prover-RL-1.7B’s output is not semantically correct (SC).
+Comparison between the gold-standard theorem and Kimina-Prover-RL-1.7B’s output
+/- Gold-standard theorem -/
+theorem mathd_algebra_288 (x y :R) (n : NNReal) (h 0 : x < 0∧y < 0) (h 1 : abs y = 6)
+(h2 : Real.sqrt ((x - 8) ˆ 2 + (y - 3) ˆ 2) = 15)
+(h3 : Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt n) : n = 52 := by
+sorry
+/- Kimina-Prover-RL-1.7B output theorem -/
+theorem algebra_60927 (n :N) (hn : n≥1) (h :∃x y :R, x < 0∧y < 0∧|y| = 6∧ √
+((x - 8)ˆ2 + (y - 3)ˆ2) = 15∧ √(xˆ2 + yˆ2) = √n) : n = 52 := by
+sorry
+Below, we present the relevant FL theorem+proof pairs (demonstrations) fromDretrieved by
+PROOFBRIDGE, along with their relevance scores.
+Lean theorem+proof pairs retrieved by PROOFBRIDGE’s NL/FL Cross-Modal Retrieval
+### Relevant Lean theorem+proof 1, with relevance score 0.786764 out of 1.0
+import Mathlib
+/- Find the distance between the points $(2,2)$ and $(-1,-1)$. -/
+theorem algebra_13734 (p1 p2 :R×R) (hp1 : p1 = (2, 2)) (hp2 : p2 = (-1, -1)) :
+Real.sqrt ((p1.1 - p2.1)ˆ2 + (p1.2 - p2.2)ˆ2) = 3 * Real.sqrt 2 := by
+rw [hp1, hp2]
+norm_num
+ring
+rw [Real.sqrt_eq_iff_sq_eq] <;> norm_num
+ring
+norm_num
+### Relevant Lean theorem+proof 2, with relevance score 0.768226 out of 1.0
+import Mathlib
+open Real
+/- Prove that the angle (in degrees) between the vectors $(2,5)$ and $(-3,7)$ is $45$. -/
+theorem calculus_17161 :
+arccos ((2 * (-3) + 5 * 7) / (sqrt (2 ˆ 2 + 5 ˆ 2) * sqrt ((-3) ˆ 2 + 7 ˆ 2))) * 180
+/π= 45 := by
+have h1 : (2 * (-3) + 5 * 7 :R) / (sqrt (2 ˆ 2 + 5 ˆ 2) * sqrt ((-3) ˆ 2 + 7 ˆ 2)) =
+Real.sqrt 2 / 2 := by
+have h2 : sqrt ((2 :R) ˆ 2 + (5 :R) ˆ 2) = Real.sqrt 29 := by
+norm_num [Real.sqrt_eq_iff_sq_eq]
+have h3 : sqrt ((-3 :R) ˆ 2 + (7 :R) ˆ 2) = Real.sqrt 58 := by
+norm_num [Real.sqrt_eq_iff_sq_eq]
+have h4 : (2 * (-3) + 5 * 7 :R) = 29 := by norm_num
+rw [h2, h3, h4]
+have h5 : Real.sqrt 29 * Real.sqrt 58 = Real.sqrt 2 * (29 :R) := by
+calc
+Real.sqrt 29 * Real.sqrt 58 = Real.sqrt (29 * 58 :R) := by
+rw [←Real.sqrt_mul (by norm_num)]
+_ = Real.sqrt ((2 :R) * (29 ˆ 2 :R)) := by norm_num
+_ = Real.sqrt (2 :R) * Real.sqrt ((29 :R) ˆ 2 :R) := by
+rw [Real.sqrt_mul (by norm_num)]
+_ = Real.sqrt (2 :R) * (29 :R) := by
+rw [Real.sqrt_sq (by norm_num)]
+field_simp [h5]
+<;> ring_nf <;> norm_num [Real.sq_sqrt]
+rw [h1]
+have h5 : arccos (Real.sqrt 2 / 2) = Real.pi / 4 := by
+have h6 : Real.sqrt 2 / 2 = Real.cos (Real.pi / 4) := by
+18
+===== PAGE 19 =====
+rw [Real.cos_pi_div_four]
+<;> ring_nf <;> norm_num
+<;> ring
+rw [h6]
+have h7 : arccos (Real.cos (Real.pi / 4)) = Real.pi / 4 := by
+apply arccos_cos
+all_goals linarith [Real.pi_pos]
+exact h7
+rw [h5]
+field_simp [Real.pi_pos]
+<;> linarith [Real.pi_gt_three]
+### Relevant Lean theorem+proof 3, with relevance score 0.765285 out of 1.0
+import Mathlib
+/- Show that the sum of $\sqrt{3xˆ2 + 2x + 1}$ and $\sqrt{3xˆ2 - 4x + 2}$ is at least $
+\sqrt{51}/3$ for all real $x$. -/
+theorem inequalities_201318 (x :R) :
+Real.sqrt (3 * xˆ2 + 2 * x + 1) + Real.sqrt (3 * xˆ2 - 4 * x + 2)≥
+Real.sqrt 51 / 3 := by
+set y := Real.sqrt (3 * xˆ2 + 2 * x + 1)
+set z := Real.sqrt (3 * xˆ2 - 4 * x + 2)
+have hy2 : yˆ2 = 3 * xˆ2 + 2 * x + 1 := by
+rw [Real.sq_sqrt]
+nlinarith [sq_nonneg (x + 1 / 3)]
+have hz2 : zˆ2 = 3 * xˆ2 - 4 * x + 2 := by
+rw [Real.sq_sqrt]
+nlinarith [sq_nonneg (x - 2 / 3)]
+have hy4_pos : 0≤(3 * xˆ2 + 2 * x + 1 :R) := by
+nlinarith [sq_nonneg (x * 3 + 1)]
+have hz4_pos : 0≤(3 * xˆ2 - 4 * x + 2 :R) := by
+nlinarith [sq_nonneg (x * 3 - 2)]
+have h11 : (Real.sqrt 51 / 3) ˆ 2 = (51 / 9 :R) := by
+calc
+(Real.sqrt 51 / 3) ˆ 2 = (Real.sqrt 51) ˆ 2 / 9 := by ring
+_ = (51 / 9 :R) := by
+rw [Real.sq_sqrt (by norm_num)]
+<;> ring
+have h50 : (y + z) ˆ 2≥(Real.sqrt 51 / 3) ˆ 2 := by
+nlinarith [sq_nonneg (y - z), sq_nonneg (x - 2 / 3), sq_nonneg (x + 1 / 3),
+h11, Real.sqrt_nonneg 51, Real.sq_sqrt (show 0≤(51 :R) by norm_num),
+mul_nonneg (Real.sqrt_nonneg (3 * xˆ2 + 2 * x + 1)) (Real.sqrt_nonneg (3 * xˆ2 - 4 *
+x + 2)),
+sq_nonneg (y ˆ 2 - z ˆ 2), sq_nonneg (y * z - Real.sqrt ((3 * xˆ2 + 2 * x + 1) * (3
+* xˆ2 - 4 * x + 2)))
+]
+have h51 : (y + z)≥0 := by positivity
+have h54 : (Real.sqrt 51 / 3)≥0 := by positivity
+have h52 : (y + z)≥(Real.sqrt 51 / 3) := by
+have h15 : (y + z) ˆ 2≥(Real.sqrt 51 / 3) ˆ 2 := h50
+have h16 : (Real.sqrt 51 / 3)≥0 := h54
+have h17 : (y + z) - (Real.sqrt 51 / 3)≥0 := by
+nlinarith [sq_nonneg ((y + z) - (Real.sqrt 51 / 3)),
+sq_nonneg ((y + z) + (Real.sqrt 51 / 3)),
+Real.sqrt_pos.mpr (show (0 :R) < 51 by linarith : (51 :R) > 0)
+]
+linarith
+linarith
+### Relevant Lean theorem+proof 4, with relevance score 0.764932 out of 1.0
+import Mathlib
+open Real Set
+open scoped BigOperators
+/- Given that $\sqrt{(x-3)ˆ2 + (y+4)ˆ2} + \sqrt{(x+5)ˆ2 + (y-8)ˆ2} = 20$, prove that the
+distance between $(-5,8)$ and $(3,-4)$ is $4\sqrt{13}$. -/
+theorem algebra_10804 {x y :R} (h : sqrt ((x - 3)ˆ2 + (y + 4)ˆ2) + sqrt ((x + 5)ˆ2 + (y
+- 8)ˆ2) = 20) :
+sqrt ((-5 - 3)ˆ2 + (8 - (-4))ˆ2) = 4 * sqrt 13 := by
+have h1 : sqrt ((-5 - 3)ˆ2 + (8 - (-4))ˆ2) = sqrt 208 := by
+norm_num
+rw [h1]
+have h2 : sqrt 208 = 4 * sqrt 13 := by
+rw [Real.sqrt_eq_iff_sq_eq] <;> norm_num
+<;> ring_nf <;> norm_num
+19
+===== PAGE 20 =====
+rw [h2]
+all_goals norm_num
+### Relevant Lean theorem+proof 5, with relevance score 0.755091 out of 1.0
+import Mathlib
+/- Show that the square root of $(-3)ˆ2$ is $3$, that $3$ is non-negative, and that $3$
+squared equals $(-3)$ squared. -/
+theorem algebra_8272 : Real.sqrt ((-3)ˆ2) = 3∧0≤3∧3ˆ2 = (-3)ˆ2 := by
+have h1 : Real.sqrt ((-3 :R) ˆ 2) = 3 := by
+rw [Real.sqrt_sq_eq_abs]
+norm_num
+constructor
+·exact h1
+constructor
+·norm_num
+·norm_num
+The proof auto-formalization generated by PROOFBRIDGEis as follows:
+Output Lean theorem+proof pair by PROOFBRIDGE(Retrieval-augmented SFT + Repair)
+import Mathlib
+/- A point (x,y) on the coordinate plane with both coordinates negative is a distance of
+6 units from the x-axis. It is a distance of 15 units from the point (8,3). It is a
+distance \sqrt{n} from the origin. What is n? Show that it is 52.-/
+theorem algebra_53819 (x y :R) (hx : x < 0) (hy : y < 0) (h1 : abs y = 6) (h2 :
+Real.sqrt ((x - 8) ˆ 2 + (y - 3) ˆ 2) = 15) :
+Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt 52 := by
+have hy6 : y = -6 := by
+cases eq_or_eq_neg_of_abs_eq h1 with
+| inl h =>
+linarith
+| inr h =>
+linarith
+have h3 : (x - 8) ˆ 2 + (y - 3) ˆ 2 = 225 := by
+calc
+(x - 8) ˆ 2 + (y - 3) ˆ 2 = (Real.sqrt ((x - 8) ˆ 2 + (y - 3) ˆ 2)) ˆ 2 := by
+rw [Real.sq_sqrt]
+positivity
+_ = 15 ˆ 2 := by
+rw [h2]
+_ = 225 := by
+norm_num
+rw [hy6] at h3
+have h4 : (x - 8) ˆ 2 = 144 := by
+nlinarith
+have h5 : x - 8 = 12∨x - 8 = -12 := by
+have h6 : (x - 8) ˆ 2 - 144 = 0 := by linarith
+have h7 : (x - 8 - 12) * (x - 8 + 12) = 0 := by
+nlinarith
+cases (mul_eq_zero.mp h7) with
+| inl h8 =>
+left
+linarith
+| inr h9 =>
+right
+linarith
+cases h5 with
+| inl h6 =>
+have hx20 : x = 20 := by linarith
+linarith
+| inr h6 =>
+have hx4 : x = -4 := by linarith
+have h7 : x ˆ 2 + y ˆ 2 = 52 := by
+rw [hx4, hy6]
+norm_num
+have h8 : Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt 52 := by
+rw [h7]
+exact h8
+The Lean theorem generated by PROOFBRIDGEand the gold-standard theorem are semantically
+equivalent. Both correctly capture the intended geometric scenario: the point with negative co-
+20
+===== PAGE 21 =====
+ordinates satisfying the given distance constraints is at a distance of
+√
+52from the origin. Using
+our set of restricted tactics, the LLM judge is able to generate a type-checkable proof establishing
+the bi-directional equivalence between the two theorems. Therefore, the PROOFBRIDGEoutput is
+semantically correct (SC).
+Comparison between the gold-standard theorem and PROOFBRIDGE’s output
+/- Gold-standard theorem -/
+theorem mathd_algebra_288 (x y :R) (n : NNReal) (h 0 : x < 0∧y < 0) (h 1 : abs y = 6)
+(h2 : Real.sqrt ((x - 8) ˆ 2 + (y - 3) ˆ 2) = 15)
+(h3 : Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt n) : n = 52 := by
+sorry
+/- ProofBridge output theorem -/
+theorem algebra_53819 (x y :R) (hx : x < 0) (hy : y < 0) (h1 : abs y = 6) (h2 :
+Real.sqrt ((x - 8) ˆ 2 + (y - 3) ˆ 2) = 15) :
+Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt 52 := by
+sorry
+Lean proof of bi-directional equivalence between PROOFBRIDGE’s output theorem and
+the gold-standard
+import Mathlib.Analysis.SpecialFunctions.Sqrt
+import Mathlib.Data.NNReal.Basic
+open BigOperators Real Nat Topology Rat
+-- We define the two statements as propositions to prove their equivalence.
+def mathd_algebra_288_stmt :=
+∀(x y :R) (n : NNReal) (h 0 : x < 0∧y < 0) (h 1 : abs y = 6)
+(h2 : Real.sqrt ((x - 8) ˆ 2 + (y - 3) ˆ 2) = 15)
+(h3 : Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt n), n = 52
+def algebra_53819_stmt :=
+∀(x y :R) (hx : x < 0) (hy : y < 0) (h1 : abs y = 6)
+(h2 : Real.sqrt ((x - 8) ˆ 2 + (y - 3) ˆ 2) = 15),
+Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt 52
+-- Proof of bidirectional equivalence
+theorem equivalence : mathd_algebra_288_stmt↔algebra_53819_stmt := by
+constructor
+-- Proof that mathd_algebra_288_stmt implies algebra_53819_stmt
+·intro h_mathd_stmt
+intro x y hx hy h1 h2
+-- To use h_mathd_stmt, we need to provide a value for ‘n‘ and a proof for ‘h 3‘.
+-- Let’s define ‘n‘ as the value of ‘xˆ2 + yˆ2‘.
+-- First, we need to show ‘xˆ2 + yˆ2‘ is non-negative to create an ‘NNReal‘.
+have h_nonneg : 0≤x ˆ 2 + y ˆ 2 := by positivity
+let n : NNReal :=⟨x ˆ 2 + y ˆ 2, h_nonneg⟩
+-- The hypothesis ‘h 3‘ now holds by definition of ‘n‘.
+have h3 : Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt n := by
+simp [n, NNReal.coe_mk]
+-- The hypothesis ‘h 0‘ is equivalent to ‘hx‘ and ‘hy‘.
+have h0 : x < 0∧y < 0 :=⟨hx, hy⟩
+-- Now we can apply the first statement.
+have n_eq_52 : n = 52 := h_mathd_stmt x y n h0 h1 h2 h3
+-- Our goal is ‘Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt 52‘.
+-- We can rewrite ‘h3‘ using ‘n_eq_52‘ to achieve the goal.
+rwa [n_eq_52] at h3
+-- Proof that algebra_53819_stmt implies mathd_algebra_288_stmt
+·intro h_algebra_stmt
+intro x y n h0 h1 h2 h3
+-- The hypotheses of the second statement are all available.
+have h_sqrt_val : Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt 52 :=
+h_algebra_stmt x y h0.left h0.right h1 h2
+-- We are given ‘h3‘: ‘Real.sqrt (x ˆ 2 + y ˆ 2) = Real.sqrt n‘.
+-- By transitivity, ‘Real.sqrt n = Real.sqrt 52‘.
+have sqrt_n_eq_sqrt_52 : Real.sqrt n = Real.sqrt 52 := by
+rw [←h3, h_sqrt_val]
+-- Since ‘Real.sqrt‘ is injective on non-negative numbers, ‘n‘ must equal ‘52‘.
+-- We get the equality on ‘R‘ first.
+have n_val_eq_52 : (n :R) = 52 :=
+(Real.sqrt_inj n.property (by norm_num)).mp sqrt_n_eq_sqrt_52
+-- Then we lift this equality to ‘NNReal‘.
+exact NNReal.eq n_val_eq_52
+21
